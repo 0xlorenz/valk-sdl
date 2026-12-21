@@ -13,12 +13,10 @@
     if !isset(ids) : return out
     let i: i32 = 0
     while i < count {
-        @unsafe
-        out.append(ids[i.to(uint)])
+        @unsafe : out.append(ids[i.to(uint)])
         i++
     }
-    @unsafe
-    SDL_free(ids.@cast(?ptr))
+    @unsafe : SDL_free(ids.@cast(?ptr))
     return out
 }
 
@@ -52,8 +50,7 @@
 + fn get_desktop_display_mode(display_id: u32) ?DisplayMode {
     let p = SDL_GetDesktopDisplayMode(display_id)
     if !isset(p) : return null
-    @unsafe
-    return p[0]
+    @unsafe : return p[0]
 }
 
 /// Returns the OS color scheme preference (`SystemTheme.light`, `.dark`, or `.unknown`).
@@ -66,8 +63,7 @@
 
 /// Opens a URL or URI in the user's default OS handler (e.g. web browser or file manager).
 + fn open_url(url: String) bool {
-    @unsafe
-    return SDL_OpenURL(url.data_cstring)
+    @unsafe : return SDL_OpenURL(url.data_cstring)
 }
 
 // Message boxes
@@ -75,8 +71,7 @@
 /// Displays a simple native modal message box with `MESSAGEBOX_*` flags.
 + fn show_simple_message_box(flags: u32, title: String, message: String, window: ?Window (null)) bool {
     let wp: ?ptr = isset(window) ? window.raw_handle() : null
-    @unsafe
-    return SDL_ShowSimpleMessageBox(flags, title.data_cstring, message.data_cstring, wp)
+    @unsafe : return SDL_ShowSimpleMessageBox(flags, title.data_cstring, message.data_cstring, wp)
 }
 
 // Clipboard & Primary Selection
@@ -86,15 +81,13 @@
     let p = SDL_GetClipboardText()
     if !isset(p) : return ""
     let s = p.to_string()
-    @unsafe
-    SDL_free(p.@cast(ptr))
+    @unsafe : SDL_free(p.@cast(ptr))
     return s
 }
 
 /// Copies UTF-8 `text` to the system clipboard.
 + fn set_clipboard_text(text: String) bool {
-    @unsafe
-    return SDL_SetClipboardText(text.data_cstring)
+    @unsafe : return SDL_SetClipboardText(text.data_cstring)
 }
 
 /// Returns `true` if the system clipboard currently contains non-empty text.
@@ -107,15 +100,13 @@
     let p = SDL_GetPrimarySelectionText()
     if !isset(p) : return ""
     let s = p.to_string()
-    @unsafe
-    SDL_free(p.@cast(ptr))
+    @unsafe : SDL_free(p.@cast(ptr))
     return s
 }
 
 /// Sets UTF-8 `text` in the X11/Wayland primary selection.
 + fn set_primary_selection_text(text: String) bool {
-    @unsafe
-    return SDL_SetPrimarySelectionText(text.data_cstring)
+    @unsafe : return SDL_SetPrimarySelectionText(text.data_cstring)
 }
 
 /// Returns `true` if the primary selection currently contains non-empty text.
@@ -125,15 +116,13 @@
 
 /// Returns `true` if the system clipboard offers data in `mime_type` (e.g. `"image/png"`, `"text/html"`).
 + fn has_clipboard_data(mime_type: String) bool {
-    @unsafe
-    return SDL_HasClipboardData(mime_type.data_cstring)
+    @unsafe : return SDL_HasClipboardData(mime_type.data_cstring)
 }
 
 /// Retrieves clipboard data for `mime_type` into a newly allocated `Array[u8]`, or `null` if unavailable.
 + fn get_clipboard_data(mime_type: String) ?Array[u8] {
     let size: uint = 0
-    @unsafe
-    let p = SDL_GetClipboardData(mime_type.data_cstring, &size)
+    let p = { @unsafe : <- SDL_GetClipboardData(mime_type.data_cstring, &size) }
     if !isset(p) : return null
     let out = Array[u8]{}
     if size > 0 {
@@ -143,8 +132,7 @@
             i++
         }
     }
-    @unsafe
-    SDL_free(p)
+    @unsafe : SDL_free(p)
     return out
 }
 
@@ -154,19 +142,16 @@
 /// the payload exceeds `out.length`.
 + fn get_clipboard_data_into(mime_type: String, out: local mut &[u8]) ?uint {
     let size: uint = 0
-    @unsafe
-    let p = SDL_GetClipboardData(mime_type.data_cstring, &size)
+    let p = { @unsafe : <- SDL_GetClipboardData(mime_type.data_cstring, &size) }
     if !isset(p) : return null
     if size > out.length {
-        @unsafe
-        SDL_free(p)
+        @unsafe : SDL_free(p)
         return null
     }
     if size > 0 {
         @memcpy(p, out.data, size)
     }
-    @unsafe
-    SDL_free(p)
+    @unsafe : SDL_free(p)
     return size
 }
 
@@ -189,8 +174,7 @@ fn sdl_clipboard_data_trampoline(userdata: ?ptr, mime_type: ?cstring, size: *[ui
     let prov = clipboard_providers.get(id) ! return null
     let m = mime_type.to_string()
     let bytes = prov.entries.get(m) ! return null
-    @unsafe
-    size[0] = bytes.length
+    @unsafe : size[0] = bytes.length
     if bytes.length == 0 : return null
     return bytes.data.@cast(?ptr)
 }
@@ -226,21 +210,21 @@ fn sdl_clipboard_cleanup_trampoline(userdata: ?ptr) {
     let j: uint = 0
     while j < mimes.length {
         let s = mimes.get(j) ! break
-        @unsafe
-        c_mimes[j] = s.data_cstring
+        @unsafe : c_mimes[j] = s.data_cstring
         j++
     }
     next_clipboard_provider_id++
     let id = next_clipboard_provider_id
     clipboard_providers.set(id, prov)
-    @unsafe
-    let ok = SDL_SetClipboardData(
-        sdl_clipboard_data_trampoline,
-        sdl_clipboard_cleanup_trampoline,
-        id.@cast(?ptr),
-        c_mimes.data,
-        mimes.length
-    )
+    let ok = {
+        @unsafe : <- SDL_SetClipboardData(
+            sdl_clipboard_data_trampoline,
+            sdl_clipboard_cleanup_trampoline,
+            id.@cast(?ptr),
+            c_mimes.data,
+            mimes.length
+        )
+    }
     if !ok {
         clipboard_providers.remove(id)
     }
@@ -266,8 +250,7 @@ fn sdl_file_dialog_trampoline(userdata: ?ptr, filelist: ?*[?cstring], filter: i3
     if isset(filelist) {
         let i: uint = 0
         while true {
-            @unsafe
-            let p = filelist[i]
+            let p = { @unsafe : <- filelist[i] }
             if !isset(p) : break
             paths.append(p.to_string())
             i++
@@ -286,20 +269,17 @@ fn sdl_file_dialog_trampoline(userdata: ?ptr, filelist: ?*[?cstring], filter: i3
     file_dialog_cbs.set(id, callback)
     let wp: ?ptr = isset(window) ? window.raw_handle() : null
     let def_loc: ?cstring = null
-    @unsafe
-    if default_location.length > 0 : def_loc = default_location.data_cstring
+    @unsafe : if default_location.length > 0 : def_loc = default_location.data_cstring
     let nfilters: i32 = filters.length > 0x7fffffff ? 0x7fffffff : filters.length.to(i32)
     let c_filters = [SdlDialogFileFilter]{ SdlDialogFileFilter{} x nfilters.to(uint) }
     let i: uint = 0
     while i < nfilters.to(uint) {
         let f = filters[i]
-        @unsafe
-        c_filters[i] = SdlDialogFileFilter{ name: f.name.data_cstring, pattern: f.pattern.data_cstring }
+        @unsafe : c_filters[i] = SdlDialogFileFilter{ name: f.name.data_cstring, pattern: f.pattern.data_cstring }
         i++
     }
     let fptr: ?*[SdlDialogFileFilter] = nfilters > 0 ? c_filters.data : null
-    @unsafe
-    SDL_ShowOpenFileDialog(sdl_file_dialog_trampoline, id.@cast(?ptr), wp, fptr, nfilters, def_loc, allow_many)
+    @unsafe : SDL_ShowOpenFileDialog(sdl_file_dialog_trampoline, id.@cast(?ptr), wp, fptr, nfilters, def_loc, allow_many)
 }
 
 /// Opens a native OS "Save File" dialog asynchronously.
@@ -311,20 +291,17 @@ fn sdl_file_dialog_trampoline(userdata: ?ptr, filelist: ?*[?cstring], filter: i3
     file_dialog_cbs.set(id, callback)
     let wp: ?ptr = isset(window) ? window.raw_handle() : null
     let def_loc: ?cstring = null
-    @unsafe
-    if default_location.length > 0 : def_loc = default_location.data_cstring
+    @unsafe : if default_location.length > 0 : def_loc = default_location.data_cstring
     let nfilters: i32 = filters.length > 0x7fffffff ? 0x7fffffff : filters.length.to(i32)
     let c_filters = [SdlDialogFileFilter]{ SdlDialogFileFilter{} x nfilters.to(uint) }
     let i: uint = 0
     while i < nfilters.to(uint) {
         let f = filters[i]
-        @unsafe
-        c_filters[i] = SdlDialogFileFilter{ name: f.name.data_cstring, pattern: f.pattern.data_cstring }
+        @unsafe : c_filters[i] = SdlDialogFileFilter{ name: f.name.data_cstring, pattern: f.pattern.data_cstring }
         i++
     }
     let fptr: ?*[SdlDialogFileFilter] = nfilters > 0 ? c_filters.data : null
-    @unsafe
-    SDL_ShowSaveFileDialog(sdl_file_dialog_trampoline, id.@cast(?ptr), wp, fptr, nfilters, def_loc)
+    @unsafe : SDL_ShowSaveFileDialog(sdl_file_dialog_trampoline, id.@cast(?ptr), wp, fptr, nfilters, def_loc)
 }
 
 /// Opens a native OS "Select Folder" dialog asynchronously.
@@ -336,10 +313,8 @@ fn sdl_file_dialog_trampoline(userdata: ?ptr, filelist: ?*[?cstring], filter: i3
     file_dialog_cbs.set(id, callback)
     let wp: ?ptr = isset(window) ? window.raw_handle() : null
     let def_loc: ?cstring = null
-    @unsafe
-    if default_location.length > 0 : def_loc = default_location.data_cstring
-    @unsafe
-    SDL_ShowOpenFolderDialog(sdl_file_dialog_trampoline, id.@cast(?ptr), wp, def_loc, allow_many)
+    @unsafe : if default_location.length > 0 : def_loc = default_location.data_cstring
+    @unsafe : SDL_ShowOpenFolderDialog(sdl_file_dialog_trampoline, id.@cast(?ptr), wp, def_loc, allow_many)
 }
 
 // System Tray
@@ -363,10 +338,8 @@ fn sdl_tray_entry_trampoline(userdata: ?ptr, entry: ?ptr) {
     + static fn create(icon: ?Surface (null), tooltip: String ("")) Tray !SdlError {
         let ip: ?ptr = isset(icon) ? icon.raw_handle() : null
         let tip: ?cstring = null
-        @unsafe
-        if tooltip.length > 0 : tip = tooltip.data_cstring
-        @unsafe
-        let h = SDL_CreateTray(ip, tip)
+        @unsafe : if tooltip.length > 0 : tip = tooltip.data_cstring
+        let h = { @unsafe : <- SDL_CreateTray(ip, tip) }
         if !isset(h) : throw .failed(get_error())
         return Tray{ handle: h }
     }
@@ -386,33 +359,29 @@ fn sdl_tray_entry_trampoline(userdata: ?ptr, entry: ?ptr) {
 
     /// Updates the tray icon image (pass `null` to clear).
     + fn set_icon(icon: ?Surface) {
-        let h = this.handle ?! return
+        let h = this.handle ?? return
         let ip: ?ptr = isset(icon) ? icon.raw_handle() : null
-        @unsafe
-        SDL_SetTrayIcon(h, ip)
+        @unsafe : SDL_SetTrayIcon(h, ip)
     }
 
     /// Updates the hover tooltip text.
     + fn set_tooltip(tooltip: String) {
-        let h = this.handle ?! return
-        @unsafe
-        SDL_SetTrayTooltip(h, tooltip.data_cstring)
+        let h = this.handle ?? return
+        @unsafe : SDL_SetTrayTooltip(h, tooltip.data_cstring)
     }
 
     /// Creates the top-level popup menu attached to this tray icon.
     + fn create_menu() TrayMenu !SdlError {
-        let h = this.handle ?! throw .failed("tray is destroyed")
-        @unsafe
-        let m = SDL_CreateTrayMenu(h)
+        let h = this.handle ?? throw .failed("tray is destroyed")
+        let m = { @unsafe : <- SDL_CreateTrayMenu(h) }
         if !isset(m) : throw .failed(get_error())
         return TrayMenu{ handle: m, owner: this }
     }
 
     /// Returns the existing top-level popup menu attached to this tray icon, or `null` if none.
     + fn get_menu() ?TrayMenu {
-        let h = this.handle ?! return null
-        @unsafe
-        let m = SDL_GetTrayMenu(h)
+        let h = this.handle ?? return null
+        let m = { @unsafe : <- SDL_GetTrayMenu(h) }
         if !isset(m) : return null
         return TrayMenu{ handle: m, owner: this }
     }
@@ -421,8 +390,7 @@ fn sdl_tray_entry_trampoline(userdata: ?ptr, entry: ?ptr) {
     + fn destroy() {
         let h = this.handle
         if isset(h) {
-            @unsafe
-            SDL_DestroyTray(h)
+            @unsafe : SDL_DestroyTray(h)
             this.handle = null
         }
         each this.cb_ids as id {
@@ -444,18 +412,16 @@ fn sdl_tray_entry_trampoline(userdata: ?ptr, entry: ?ptr) {
 
     /// Inserts a menu entry at `pos` (`-1` appends to the end) with `TRAYENTRY_*` flags.
     + fn insert_entry(label: String, flags: u32 (TRAYENTRY_BUTTON), pos: i32 (-1)) TrayEntry !SdlError {
-        let h = this.handle ?! throw .failed("tray menu is invalid")
-        @unsafe
-        let e = SDL_InsertTrayEntryAt(h, pos, label.data_cstring, flags)
+        let h = this.handle ?? throw .failed("tray menu is invalid")
+        let e = { @unsafe : <- SDL_InsertTrayEntryAt(h, pos, label.data_cstring, flags) }
         if !isset(e) : throw .failed(get_error())
         return TrayEntry{ handle: e, owner: this.owner }
     }
 
     /// Inserts a visual separator line at `pos` (`-1` appends to the end).
     + fn insert_separator(pos: i32 (-1)) TrayEntry !SdlError {
-        let h = this.handle ?! throw .failed("tray menu is invalid")
-        @unsafe
-        let e = SDL_InsertTrayEntryAt(h, pos, null, 0)
+        let h = this.handle ?? throw .failed("tray menu is invalid")
+        let e = { @unsafe : <- SDL_InsertTrayEntryAt(h, pos, null, 0) }
         if !isset(e) : throw .failed(get_error())
         return TrayEntry{ handle: e, owner: this.owner }
     }
@@ -474,76 +440,67 @@ fn sdl_tray_entry_trampoline(userdata: ?ptr, entry: ?ptr) {
 
     /// Updates the entry's displayed text label.
     + fn set_label(label: String) {
-        let h = this.handle ?! return
-        @unsafe
-        SDL_SetTrayEntryLabel(h, label.data_cstring)
+        let h = this.handle ?? return
+        @unsafe : SDL_SetTrayEntryLabel(h, label.data_cstring)
     }
 
     /// Returns the entry's current text label, or `""` for separators.
     + fn label() String {
-        let h = this.handle ?! return ""
-        @unsafe
-        let p = SDL_GetTrayEntryLabel(h)
+        let h = this.handle ?? return ""
+        let p = { @unsafe : <- SDL_GetTrayEntryLabel(h) }
         if isset(p) : return p.to_string()
         return ""
     }
 
     /// Sets the checked state of a `TRAYENTRY_CHECKBOX` entry.
     + fn set_checked(checked: bool) {
-        let h = this.handle ?! return
-        @unsafe
-        SDL_SetTrayEntryChecked(h, checked)
+        let h = this.handle ?? return
+        @unsafe : SDL_SetTrayEntryChecked(h, checked)
     }
 
     /// Returns whether a `TRAYENTRY_CHECKBOX` entry is checked.
     + fn checked() bool {
-        let h = this.handle ?! return false
-        @unsafe
-        return SDL_GetTrayEntryChecked(h)
+        let h = this.handle ?? return false
+        @unsafe : return SDL_GetTrayEntryChecked(h)
     }
 
     /// Enables or disables interaction with this entry.
     + fn set_enabled(enabled: bool) {
-        let h = this.handle ?! return
-        @unsafe
-        SDL_SetTrayEntryEnabled(h, enabled)
+        let h = this.handle ?? return
+        @unsafe : SDL_SetTrayEntryEnabled(h, enabled)
     }
 
     /// Returns `true` if this entry is enabled.
     + fn enabled() bool {
-        let h = this.handle ?! return false
-        @unsafe
-        return SDL_GetTrayEntryEnabled(h)
+        let h = this.handle ?? return false
+        @unsafe : return SDL_GetTrayEntryEnabled(h)
     }
 
     /// Creates a submenu attached to a `TRAYENTRY_SUBMENU` entry.
     + fn create_submenu() TrayMenu !SdlError {
-        let h = this.handle ?! throw .failed("tray entry is invalid")
-        @unsafe
-        let m = SDL_CreateTraySubmenu(h)
+        let h = this.handle ?? throw .failed("tray entry is invalid")
+        let m = { @unsafe : <- SDL_CreateTraySubmenu(h) }
         if !isset(m) : throw .failed(get_error())
         return TrayMenu{ handle: m, owner: this.owner }
     }
 
     /// Returns the existing submenu attached to this entry, or `null` if none.
     + fn get_submenu() ?TrayMenu {
-        let h = this.handle ?! return null
-        @unsafe
-        let m = SDL_GetTraySubmenu(h)
+        let h = this.handle ?? return null
+        let m = { @unsafe : <- SDL_GetTraySubmenu(h) }
         if !isset(m) : return null
         return TrayMenu{ handle: m, owner: this.owner }
     }
 
     /// Sets or clears (`null`) the click handler invoked when this entry is activated.
     + fn set_callback(callback: ?fn()()) {
-        let h = this.handle ?! return
+        let h = this.handle ?? return
         if this.cb_id != 0 {
             tray_entry_cbs.remove(this.cb_id)
             this.cb_id = 0
         }
         if !isset(callback) {
-            @unsafe
-            SDL_SetTrayEntryCallback(h, null, null)
+            @unsafe : SDL_SetTrayEntryCallback(h, null, null)
             return
         }
         let owner = this.owner
@@ -556,8 +513,7 @@ fn sdl_tray_entry_trampoline(userdata: ?ptr, entry: ?ptr) {
             tray_entry_cbs.set(id, callback)
         }
         this.cb_id = id
-        @unsafe
-        SDL_SetTrayEntryCallback(h, sdl_tray_entry_trampoline, id.@cast(?ptr))
+        @unsafe : SDL_SetTrayEntryCallback(h, sdl_tray_entry_trampoline, id.@cast(?ptr))
     }
 
     /// Removes this entry from its parent menu and clears its callback.
@@ -568,8 +524,7 @@ fn sdl_tray_entry_trampoline(userdata: ?ptr, entry: ?ptr) {
                 tray_entry_cbs.remove(this.cb_id)
                 this.cb_id = 0
             }
-            @unsafe
-            SDL_RemoveTrayEntry(h)
+            @unsafe : SDL_RemoveTrayEntry(h)
             this.handle = null
         }
     }

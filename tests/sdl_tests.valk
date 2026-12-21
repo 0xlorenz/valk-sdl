@@ -216,7 +216,7 @@ test "sdl: headless video, window controls, displays, and input helpers" {
     let _ = sdl.cursor_visible()
 
     // Cursor lifecycle + double-destroy safety (dummy driver may not support OS cursors)
-    let cur_opt: ?sdl.Cursor = sdl.Cursor.system(.pointer) !? null
+    let cur_opt: ?sdl.Cursor = sdl.Cursor.system(.pointer) ! null
     if isset(cur_opt) {
         assert(cur_opt.is_valid && isset(cur_opt.raw_handle()))
         let _ = cur_opt.apply()
@@ -476,7 +476,7 @@ test "sdl: Texture.lock, render targets, batch drawing, rotated/tiled/9grid, and
 
     // Too-small output buffer throws SdlError cleanly
     let tiny_out = [u8]{ 0 x 4 }
-    let rw2, rh2 = ren.read_pixels_rgba_into(tiny_out, .{ x: 0, y: 0, w: 4, h: 4 }) !? (-1, -1)
+    let rw2, rh2 = ren.read_pixels_rgba_into(tiny_out, .{ x: 0, y: 0, w: 4, h: 4 }) ! (-1, -1)
     assert(rw2 == -1 && rh2 == -1)
 
     let _, _ = ren.coordinates_from_window(10.0, 10.0)
@@ -493,10 +493,10 @@ test "sdl: Surface creation, from_rgba, BMP roundtrip, convert, and create_textu
     defer { sdl.quit() }
 
     // Invalid surface dimensions fail with SdlError
-    let bad_surf: ?sdl.Surface = sdl.Surface.create(0, 10) !? null
+    let bad_surf: ?sdl.Surface = sdl.Surface.create(0, 10) ! null
     assert(!isset(bad_surf))
 
-    let bad_rgba: ?sdl.Surface = sdl.Surface.from_rgba(32768, 32768, [u8]{ 0 x 16 }) !? null
+    let bad_rgba: ?sdl.Surface = sdl.Surface.from_rgba(32768, 32768, [u8]{ 0 x 16 }) ! null
     assert(!isset(bad_rgba))
 
     let src = [u8]{ 0 x (4 * 4 * 4) }
@@ -602,7 +602,7 @@ test "sdl: headless dummy AudioStream and Gamepad APIs" {
     defer { sdl.quit() }
 
     // Invalid AudioSpec rejected
-    let bad_stream: ?sdl.AudioStream = sdl.AudioStream.open_default_playback(sdl.AudioSpec{ format: sdl.AUDIO_S16, channels: 0, freq: 48000 }) !? null
+    let bad_stream: ?sdl.AudioStream = sdl.AudioStream.open_default_playback(sdl.AudioSpec{ format: sdl.AUDIO_S16, channels: 0, freq: 48000 }) ! null
     assert(!isset(bad_stream))
 
     let spec = sdl.AudioSpec.create(.signed16, 2, 48000)
@@ -631,6 +631,6 @@ test "sdl: headless dummy AudioStream and Gamepad APIs" {
     let pads = sdl.get_gamepads()
     assert(pads.length >= 0)
     assert(!sdl.is_gamepad(0))
-    let bad_pad: ?sdl.Gamepad = sdl.Gamepad.open(0) !? null
+    let bad_pad: ?sdl.Gamepad = sdl.Gamepad.open(0) ! null
     assert(!isset(bad_pad))
 }

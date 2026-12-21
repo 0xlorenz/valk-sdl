@@ -36,9 +36,8 @@ fn pixel_format_bytes_per_pixel(format: u32) u32 {
     /// Returns an empty slice after `unlock()`.
     + fn pixels() local mut &[u8] {
         if !this.active : return [u8]{}
-        let p = this.data ?! return [u8]{}
-        @unsafe
-        return [u8]{ owner: null, data: p.@cast(*[u8]), length: this.byte_len }
+        let p = this.data ?? return [u8]{}
+        @unsafe : return [u8]{ owner: null, data: p.@cast(*[u8]), length: this.byte_len }
     }
 
     /// Releases the lock on the underlying surface. Safe to call multiple times.
@@ -49,8 +48,7 @@ fn pixel_format_bytes_per_pixel(format: u32) u32 {
         this.byte_len = 0
         let h = this.surf.raw_handle()
         if isset(h) {
-            @unsafe
-            SDL_UnlockSurface(h)
+            @unsafe : SDL_UnlockSurface(h)
         }
     }
 }
@@ -112,8 +110,7 @@ fn pixel_format_bytes_per_pixel(format: u32) u32 {
 
     /// Loads a Windows BMP image from `path` into a new `Surface`.
     + static fn load_bmp(path: String) Surface !SdlError {
-        @unsafe
-        let h = SDL_LoadBMP(path.data_cstring)
+        let h = { @unsafe : <- SDL_LoadBMP(path.data_cstring) }
         if !isset(h) : throw .failed(get_error())
         return Surface{ handle: h }
     }
@@ -129,9 +126,8 @@ fn pixel_format_bytes_per_pixel(format: u32) u32 {
     }
 
     fn header() SurfaceHeader {
-        let h = this.handle ?! return SurfaceHeader{}
-        @unsafe
-        return h.@cast(*[SurfaceHeader])[0]
+        let h = this.handle ?? return SurfaceHeader{}
+        @unsafe : return h.@cast(*[SurfaceHeader])[0]
     }
 
     /// Surface width in pixels, or `0` if destroyed.
@@ -147,44 +143,38 @@ fn pixel_format_bytes_per_pixel(format: u32) u32 {
     + fn destroy() {
         let h = this.handle
         if isset(h) {
-            @unsafe
-            SDL_DestroySurface(h)
+            @unsafe : SDL_DestroySurface(h)
             this.handle = null
         }
     }
 
     /// Saves this surface to `path` as a BMP image.
     + fn save_bmp(path: String) bool {
-        let h = this.handle ?! return false
-        @unsafe
-        return SDL_SaveBMP(h, path.data_cstring)
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SaveBMP(h, path.data_cstring)
     }
 
     /// Returns a new `Surface` converted to `format`. Caller must `destroy()` the returned surface.
     + fn convert(format: u32) Surface !SdlError {
-        let h = this.handle ?! throw .failed("surface is destroyed")
-        @unsafe
-        let nh = SDL_ConvertSurface(h, format)
+        let h = this.handle ?? throw .failed("surface is destroyed")
+        let nh = { @unsafe : <- SDL_ConvertSurface(h, format) }
         if !isset(nh) : throw .failed(get_error())
         return Surface{ handle: nh }
     }
 
     /// Locks the surface for direct zero-copy CPU pixel access.
     + fn lock() SurfaceLock !SdlError {
-        let h = this.handle ?! throw .failed("surface is destroyed")
-        @unsafe
-        if !SDL_LockSurface(h) : throw .failed(get_error())
+        let h = this.handle ?? throw .failed("surface is destroyed")
+        @unsafe : if !SDL_LockSurface(h) : throw .failed(get_error())
         let hdr = this.header()
         let p = hdr.pixels
         if !isset(p) || hdr.w < 0 || hdr.h < 0 || hdr.pitch < 0 {
-            @unsafe
-            SDL_UnlockSurface(h)
+            @unsafe : SDL_UnlockSurface(h)
             throw .failed("surface has invalid pixel layout")
         }
         let total_u64: u64 = hdr.h.to(u64) * hdr.pitch.to(u64)
         if total_u64 > uint.$max.to(u64) {
-            @unsafe
-            SDL_UnlockSurface(h)
+            @unsafe : SDL_UnlockSurface(h)
             throw .failed("surface byte size overflows uint")
         }
         return SurfaceLock{

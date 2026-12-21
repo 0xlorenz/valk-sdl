@@ -368,8 +368,7 @@ struct SdlDialogFileFilter {
     /// Creates an `EVENT_QUIT` event suitable for `push_event()`.
     + static fn quit() Event {
         let ev = Event{}
-        @unsafe
-        (&ev.raw).@cast(*[u32])[0] = EVENT_QUIT
+        @unsafe : (&ev.raw).@cast(*[u32])[0] = EVENT_QUIT
         return ev
     }
 
@@ -385,106 +384,92 @@ struct SdlDialogFileFilter {
             data1: data1,
             data2: data2
         }
-        @unsafe
-        (&ev.raw).@cast(*[UserEvent])[0] = u
+        @unsafe : (&ev.raw).@cast(*[UserEvent])[0] = u
         return ev
     }
 
     /// Returns the `SDL_EventType` discriminant of this event.
     + get type: u32 {
-        @unsafe
-        return (&this.raw).@cast(*[u32])[0]
+        @unsafe : return (&this.raw).@cast(*[u32])[0]
     }
 
     /// Returns the `DisplayEvent` payload if this is a display event, else `null`.
     + fn as_display() ?DisplayEvent {
         let t = this.type
         if t < EVENT_DISPLAY_ORIENTATION || t > EVENT_DISPLAY_USABLE_BOUNDS_CHANGED : return null
-        @unsafe
-        return (&this.raw).@cast(*[DisplayEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[DisplayEvent])[0]
     }
 
     /// Returns the `WindowEvent` payload if this is a window event, else `null`.
     + fn as_window() ?WindowEvent {
         let t = this.type
         if t < EVENT_WINDOW_SHOWN || t > 0x21a : return null
-        @unsafe
-        return (&this.raw).@cast(*[WindowEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[WindowEvent])[0]
     }
 
     /// Returns the `KeyboardEvent` payload if this is `EVENT_KEY_DOWN` or `EVENT_KEY_UP`, else `null`.
     + fn as_key() ?KeyboardEvent {
         let t = this.type
         if t != EVENT_KEY_DOWN && t != EVENT_KEY_UP : return null
-        @unsafe
-        return (&this.raw).@cast(*[KeyboardEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[KeyboardEvent])[0]
     }
 
     /// Returns the `MouseMotionEvent` payload if this is `EVENT_MOUSE_MOTION`, else `null`.
     + fn as_motion() ?MouseMotionEvent {
         if this.type != EVENT_MOUSE_MOTION : return null
-        @unsafe
-        return (&this.raw).@cast(*[MouseMotionEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[MouseMotionEvent])[0]
     }
 
     /// Returns the `MouseButtonEvent` payload if this is a mouse button event, else `null`.
     + fn as_button() ?MouseButtonEvent {
         let t = this.type
         if t != EVENT_MOUSE_BUTTON_DOWN && t != EVENT_MOUSE_BUTTON_UP : return null
-        @unsafe
-        return (&this.raw).@cast(*[MouseButtonEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[MouseButtonEvent])[0]
     }
 
     /// Returns the `MouseWheelEvent` payload if this is `EVENT_MOUSE_WHEEL`, else `null`.
     + fn as_wheel() ?MouseWheelEvent {
         if this.type != EVENT_MOUSE_WHEEL : return null
-        @unsafe
-        return (&this.raw).@cast(*[MouseWheelEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[MouseWheelEvent])[0]
     }
 
     /// Returns the `TextInputEvent` payload if this is `EVENT_TEXT_INPUT`, else `null`.
     + fn as_text() ?TextInputEvent {
         if this.type != EVENT_TEXT_INPUT : return null
-        @unsafe
-        return (&this.raw).@cast(*[TextInputEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[TextInputEvent])[0]
     }
 
     /// Returns the `TextEditingEvent` payload if this is `EVENT_TEXT_EDITING`, else `null`.
     + fn as_text_editing() ?TextEditingEvent {
         if this.type != EVENT_TEXT_EDITING : return null
-        @unsafe
-        return (&this.raw).@cast(*[TextEditingEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[TextEditingEvent])[0]
     }
 
     /// Returns the `DropEvent` payload if this is a drag-and-drop event, else `null`.
     + fn as_drop() ?DropEvent {
         let t = this.type
         if t < EVENT_DROP_FILE || t > EVENT_DROP_POSITION : return null
-        @unsafe
-        return (&this.raw).@cast(*[DropEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[DropEvent])[0]
     }
 
     /// Returns the `UserEvent` payload if `this.type` is in `[EVENT_USER, EVENT_LAST)`, else `null`.
     + fn as_user() ?UserEvent {
         let t = this.type
         if t < EVENT_USER || t >= EVENT_LAST : return null
-        @unsafe
-        return (&this.raw).@cast(*[UserEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[UserEvent])[0]
     }
 
     /// Returns the `GamepadAxisEvent` payload if this is `EVENT_GAMEPAD_AXIS_MOTION`, else `null`.
     + fn as_gamepad_axis() ?GamepadAxisEvent {
         if this.type != EVENT_GAMEPAD_AXIS_MOTION : return null
-        @unsafe
-        return (&this.raw).@cast(*[GamepadAxisEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[GamepadAxisEvent])[0]
     }
 
     /// Returns the `GamepadButtonEvent` payload if this is a gamepad button event, else `null`.
     + fn as_gamepad_button() ?GamepadButtonEvent {
         let t = this.type
         if t != EVENT_GAMEPAD_BUTTON_DOWN && t != EVENT_GAMEPAD_BUTTON_UP : return null
-        @unsafe
-        return (&this.raw).@cast(*[GamepadButtonEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[GamepadButtonEvent])[0]
     }
 
     /// Returns the `GamepadDeviceEvent` payload if this is a gamepad device event, else `null`.
@@ -493,16 +478,14 @@ struct SdlDialogFileFilter {
         if t != EVENT_GAMEPAD_ADDED && t != EVENT_GAMEPAD_REMOVED && t != EVENT_GAMEPAD_REMAPPED && t != EVENT_GAMEPAD_UPDATE_COMPLETE && t != EVENT_GAMEPAD_STEAM_HANDLE_UPDATED {
             return null
         }
-        @unsafe
-        return (&this.raw).@cast(*[GamepadDeviceEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[GamepadDeviceEvent])[0]
     }
 
     /// Returns the `AudioDeviceEvent` payload if this is an audio device event, else `null`.
     + fn as_audio_device() ?AudioDeviceEvent {
         let t = this.type
         if t < EVENT_AUDIO_DEVICE_ADDED || t > EVENT_AUDIO_DEVICE_FORMAT_CHANGED : return null
-        @unsafe
-        return (&this.raw).@cast(*[AudioDeviceEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[AudioDeviceEvent])[0]
     }
 
     /// Interprets this event as a `DisplayEvent`.
@@ -512,32 +495,27 @@ struct SdlDialogFileFilter {
 
     /// Interprets this event as a `WindowEvent`.
     + fn window() WindowEvent {
-        @unsafe
-        return (&this.raw).@cast(*[WindowEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[WindowEvent])[0]
     }
 
     /// Interprets this event as a `KeyboardEvent`.
     + fn key() KeyboardEvent {
-        @unsafe
-        return (&this.raw).@cast(*[KeyboardEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[KeyboardEvent])[0]
     }
 
     /// Interprets this event as a `MouseMotionEvent`.
     + fn motion() MouseMotionEvent {
-        @unsafe
-        return (&this.raw).@cast(*[MouseMotionEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[MouseMotionEvent])[0]
     }
 
     /// Interprets this event as a `MouseButtonEvent`.
     + fn button() MouseButtonEvent {
-        @unsafe
-        return (&this.raw).@cast(*[MouseButtonEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[MouseButtonEvent])[0]
     }
 
     /// Interprets this event as a `MouseWheelEvent`.
     + fn wheel() MouseWheelEvent {
-        @unsafe
-        return (&this.raw).@cast(*[MouseWheelEvent])[0]
+        @unsafe : return (&this.raw).@cast(*[MouseWheelEvent])[0]
     }
 
     /// Interprets this event as a `TextInputEvent`. Returns an empty event if `this.type != EVENT_TEXT_INPUT`.
