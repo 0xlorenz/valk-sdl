@@ -88,3 +88,7 @@ make lint
 make example
 make docs
 ```
+
+## License
+
+[MIT](LICENSE). The bundled SDL3 libraries keep their [zlib license](libs/SDL3-LICENSE.txt).
