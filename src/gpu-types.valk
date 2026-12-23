@@ -1,0 +1,333 @@
+// C-ABI value structs for the SDL3 GPU API (`SDL_gpu.h`).
+
++ struct GpuViewport {
+    + x: f32 (0)
+    + y: f32 (0)
+    + w: f32 (0)
+    + h: f32 (0)
+    + min_depth: f32 (0)
+    + max_depth: f32 (1)
+}
+
++ struct GpuTextureTransferInfo {
+    + transfer_buffer: ?ptr (null)
+    + offset: u32 (0)
+    + pixels_per_row: u32 (0)
+    + rows_per_layer: u32 (0)
+}
+
++ struct GpuTransferBufferLocation {
+    + transfer_buffer: ?ptr (null)
+    + offset: u32 (0)
+}
+
++ struct GpuTextureLocation {
+    + texture: ?ptr (null)
+    + mip_level: u32 (0)
+    + layer: u32 (0)
+    + x: u32 (0)
+    + y: u32 (0)
+    + z: u32 (0)
+}
+
++ struct GpuTextureRegion {
+    + texture: ?ptr (null)
+    + mip_level: u32 (0)
+    + layer: u32 (0)
+    + x: u32 (0)
+    + y: u32 (0)
+    + z: u32 (0)
+    + w: u32 (0)
+    + h: u32 (0)
+    + d: u32 (1)
+}
+
++ struct GpuBlitRegion {
+    + texture: ?ptr (null)
+    + mip_level: u32 (0)
+    + layer_or_depth_plane: u32 (0)
+    + x: u32 (0)
+    + y: u32 (0)
+    + w: u32 (0)
+    + h: u32 (0)
+}
+
++ struct GpuBufferLocation {
+    + buffer: ?ptr (null)
+    + offset: u32 (0)
+}
+
++ struct GpuBufferRegion {
+    + buffer: ?ptr (null)
+    + offset: u32 (0)
+    + size: u32 (0)
+}
+
++ struct GpuIndirectDrawCommand {
+    + num_vertices: u32 (0)
+    + num_instances: u32 (1)
+    + first_vertex: u32 (0)
+    + first_instance: u32 (0)
+}
+
++ struct GpuIndexedIndirectDrawCommand {
+    + num_indices: u32 (0)
+    + num_instances: u32 (1)
+    + first_index: u32 (0)
+    + vertex_offset: i32 (0)
+    + first_instance: u32 (0)
+}
+
++ struct GpuIndirectDispatchCommand {
+    + groupcount_x: u32 (0)
+    + groupcount_y: u32 (0)
+    + groupcount_z: u32 (0)
+}
+
++ struct GpuSamplerCreateInfo {
+    + min_filter: i32 (GPU_FILTER_LINEAR)
+    + mag_filter: i32 (GPU_FILTER_LINEAR)
+    + mipmap_mode: i32 (GPU_SAMPLERMIPMAPMODE_LINEAR)
+    + address_mode_u: i32 (GPU_SAMPLERADDRESSMODE_REPEAT)
+    + address_mode_v: i32 (GPU_SAMPLERADDRESSMODE_REPEAT)
+    + address_mode_w: i32 (GPU_SAMPLERADDRESSMODE_REPEAT)
+    + mip_lod_bias: f32 (0)
+    + max_anisotropy: f32 (1)
+    + compare_op: i32 (GPU_COMPAREOP_INVALID)
+    + min_lod: f32 (0)
+    + max_lod: f32 (1000)
+    + enable_anisotropy: bool (false)
+    + enable_compare: bool (false)
+    _padding1: u8 (0)
+    _padding2: u8 (0)
+    + props: u32 (0)
+}
+
++ struct GpuVertexBufferDescription {
+    + slot: u32 (0)
+    + pitch: u32 (0)
+    + input_rate: i32 (GPU_VERTEXINPUTRATE_VERTEX)
+    + instance_step_rate: u32 (0)
+}
+
++ struct GpuVertexAttribute {
+    + location: u32 (0)
+    + buffer_slot: u32 (0)
+    + format: i32 (GPU_VERTEXELEMENTFORMAT_INVALID)
+    + offset: u32 (0)
+}
+
++ struct GpuVertexInputState {
+    + vertex_buffer_descriptions: ?*[GpuVertexBufferDescription] (null)
+    + num_vertex_buffers: u32 (0)
+    + vertex_attributes: ?*[GpuVertexAttribute] (null)
+    + num_vertex_attributes: u32 (0)
+}
+
++ struct GpuStencilOpState {
+    + fail_op: i32 (GPU_STENCILOP_INVALID)
+    + pass_op: i32 (GPU_STENCILOP_INVALID)
+    + depth_fail_op: i32 (GPU_STENCILOP_INVALID)
+    + compare_op: i32 (GPU_COMPAREOP_INVALID)
+}
+
++ struct GpuColorTargetBlendState {
+    + src_color_blendfactor: i32 (GPU_BLENDFACTOR_INVALID)
+    + dst_color_blendfactor: i32 (GPU_BLENDFACTOR_INVALID)
+    + color_blend_op: i32 (GPU_BLENDOP_INVALID)
+    + src_alpha_blendfactor: i32 (GPU_BLENDFACTOR_INVALID)
+    + dst_alpha_blendfactor: i32 (GPU_BLENDFACTOR_INVALID)
+    + alpha_blend_op: i32 (GPU_BLENDOP_INVALID)
+    + color_write_mask: u8 (0)
+    + enable_blend: bool (false)
+    + enable_color_write_mask: bool (false)
+    _padding1: u8 (0)
+    _padding2: u8 (0)
+}
+
++ struct GpuShaderCreateInfo {
+    + code_size: uint (0)
+    + code: ?ptr (null)
+    + entrypoint: ?cstring (null)
+    + format: u32 (GPU_SHADERFORMAT_SPIRV)
+    + stage: i32 (GPU_SHADERSTAGE_VERTEX)
+    + num_samplers: u32 (0)
+    + num_storage_textures: u32 (0)
+    + num_storage_buffers: u32 (0)
+    + num_uniform_buffers: u32 (0)
+    + props: u32 (0)
+}
+
++ struct GpuTextureCreateInfo {
+    + type: i32 (GPU_TEXTURETYPE_2D)
+    + format: i32 (GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
+    + usage: u32 (GPU_TEXTUREUSAGE_SAMPLER)
+    + width: u32 (1)
+    + height: u32 (1)
+    + layer_count_or_depth: u32 (1)
+    + num_levels: u32 (1)
+    + sample_count: i32 (GPU_SAMPLECOUNT_1)
+    + props: u32 (0)
+}
+
++ struct GpuBufferCreateInfo {
+    + usage: u32 (0)
+    + size: u32 (0)
+    + props: u32 (0)
+}
+
++ struct GpuTransferBufferCreateInfo {
+    + usage: i32 (GPU_TRANSFERBUFFERUSAGE_UPLOAD)
+    + size: u32 (0)
+    + props: u32 (0)
+}
+
++ struct GpuRasterizerState {
+    + fill_mode: i32 (GPU_FILLMODE_FILL)
+    + cull_mode: i32 (GPU_CULLMODE_NONE)
+    + front_face: i32 (GPU_FRONTFACE_COUNTER_CLOCKWISE)
+    + depth_bias_constant_factor: f32 (0)
+    + depth_bias_clamp: f32 (0)
+    + depth_bias_slope_factor: f32 (0)
+    + enable_depth_bias: bool (false)
+    + enable_depth_clip: bool (false)
+    _padding1: u8 (0)
+    _padding2: u8 (0)
+}
+
++ struct GpuMultisampleState {
+    + sample_count: i32 (GPU_SAMPLECOUNT_1)
+    + sample_mask: u32 (0)
+    + enable_mask: bool (false)
+    + enable_alpha_to_coverage: bool (false)
+    _padding2: u8 (0)
+    _padding3: u8 (0)
+}
+
++ struct GpuDepthStencilState {
+    + compare_op: i32 (GPU_COMPAREOP_LESS)
+    + back_stencil_state: GpuStencilOpState (.{})
+    + front_stencil_state: GpuStencilOpState (.{})
+    + compare_mask: u8 (0)
+    + write_mask: u8 (0)
+    + enable_depth_test: bool (false)
+    + enable_depth_write: bool (false)
+    + enable_stencil_test: bool (false)
+    _padding1: u8 (0)
+    _padding2: u8 (0)
+    _padding3: u8 (0)
+}
+
++ struct GpuColorTargetDescription {
+    + format: i32 (GPU_TEXTUREFORMAT_INVALID)
+    + blend_state: GpuColorTargetBlendState (.{})
+}
+
++ struct GpuGraphicsPipelineTargetInfo {
+    + color_target_descriptions: ?*[GpuColorTargetDescription] (null)
+    + num_color_targets: u32 (0)
+    + depth_stencil_format: i32 (GPU_TEXTUREFORMAT_INVALID)
+    + has_depth_stencil_target: bool (false)
+    _padding1: u8 (0)
+    _padding2: u8 (0)
+    _padding3: u8 (0)
+}
+
++ struct GpuGraphicsPipelineCreateInfo {
+    + vertex_shader: ?ptr (null)
+    + fragment_shader: ?ptr (null)
+    + vertex_input_state: GpuVertexInputState (.{})
+    + primitive_type: i32 (GPU_PRIMITIVETYPE_TRIANGLELIST)
+    + rasterizer_state: GpuRasterizerState (.{})
+    + multisample_state: GpuMultisampleState (.{})
+    + depth_stencil_state: GpuDepthStencilState (.{})
+    + target_info: GpuGraphicsPipelineTargetInfo (.{})
+    + props: u32 (0)
+}
+
++ struct GpuComputePipelineCreateInfo {
+    + code_size: uint (0)
+    + code: ?ptr (null)
+    + entrypoint: ?cstring (null)
+    + format: u32 (GPU_SHADERFORMAT_SPIRV)
+    + num_samplers: u32 (0)
+    + num_readonly_storage_textures: u32 (0)
+    + num_readonly_storage_buffers: u32 (0)
+    + num_readwrite_storage_textures: u32 (0)
+    + num_readwrite_storage_buffers: u32 (0)
+    + num_uniform_buffers: u32 (0)
+    + threadcount_x: u32 (1)
+    + threadcount_y: u32 (1)
+    + threadcount_z: u32 (1)
+    + props: u32 (0)
+}
+
++ struct GpuColorTargetInfo {
+    + texture: ?ptr (null)
+    + mip_level: u32 (0)
+    + layer_or_depth_plane: u32 (0)
+    + clear_color: FColor (.{ r: 0, g: 0, b: 0, a: 1 })
+    + load_op: i32 (GPU_LOADOP_LOAD)
+    + store_op: i32 (GPU_STOREOP_STORE)
+    + resolve_texture: ?ptr (null)
+    + resolve_mip_level: u32 (0)
+    + resolve_layer: u32 (0)
+    + cycle: bool (false)
+    + cycle_resolve_texture: bool (false)
+    _padding1: u8 (0)
+    _padding2: u8 (0)
+}
+
++ struct GpuDepthStencilTargetInfo {
+    + texture: ?ptr (null)
+    + clear_depth: f32 (1.0)
+    + load_op: i32 (GPU_LOADOP_CLEAR)
+    + store_op: i32 (GPU_STOREOP_STORE)
+    + stencil_load_op: i32 (GPU_LOADOP_DONT_CARE)
+    + stencil_store_op: i32 (GPU_STOREOP_DONT_CARE)
+    + cycle: bool (false)
+    + clear_stencil: u8 (0)
+    + mip_level: u8 (0)
+    + layer: u8 (0)
+}
+
++ struct GpuBlitInfo {
+    + source: GpuBlitRegion (.{})
+    + destination: GpuBlitRegion (.{})
+    + load_op: i32 (GPU_LOADOP_DONT_CARE)
+    + clear_color: FColor (.{})
+    + flip_mode: i32 (0)
+    + filter: i32 (GPU_FILTER_LINEAR)
+    + cycle: bool (false)
+    _padding1: u8 (0)
+    _padding2: u8 (0)
+    _padding3: u8 (0)
+}
+
++ struct GpuBufferBinding {
+    + buffer: ?ptr (null)
+    + offset: u32 (0)
+}
+
++ struct GpuTextureSamplerBinding {
+    + texture: ?ptr (null)
+    + sampler: ?ptr (null)
+}
+
++ struct GpuStorageBufferReadWriteBinding {
+    + buffer: ?ptr (null)
+    + cycle: bool (false)
+    _padding1: u8 (0)
+    _padding2: u8 (0)
+    _padding3: u8 (0)
+}
+
++ struct GpuStorageTextureReadWriteBinding {
+    + texture: ?ptr (null)
+    + mip_level: u32 (0)
+    + layer: u32 (0)
+    + cycle: bool (false)
+    _padding1: u8 (0)
+    _padding2: u8 (0)
+    _padding3: u8 (0)
+}

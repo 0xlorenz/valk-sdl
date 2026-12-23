@@ -1,0 +1,86 @@
+use sdl
+
+test "SDL_GPU struct sizes match C ABI" {
+    assert(size_of(sdl.GpuViewport) == 24)
+    assert(size_of(sdl.GpuTextureTransferInfo) == 24)
+    assert(size_of(sdl.GpuTransferBufferLocation) == 16)
+    assert(size_of(sdl.GpuTextureLocation) == 32)
+    assert(size_of(sdl.GpuTextureRegion) == 40)
+    assert(size_of(sdl.GpuBlitRegion) == 32)
+    assert(size_of(sdl.GpuBufferLocation) == 16)
+    assert(size_of(sdl.GpuBufferRegion) == 16)
+    assert(size_of(sdl.GpuIndirectDrawCommand) == 16)
+    assert(size_of(sdl.GpuIndexedIndirectDrawCommand) == 20)
+    assert(size_of(sdl.GpuIndirectDispatchCommand) == 12)
+    assert(size_of(sdl.GpuSamplerCreateInfo) == 52)
+    assert(size_of(sdl.GpuVertexBufferDescription) == 16)
+    assert(size_of(sdl.GpuVertexAttribute) == 16)
+    assert(size_of(sdl.GpuVertexInputState) == 32)
+    assert(size_of(sdl.GpuStencilOpState) == 16)
+    assert(size_of(sdl.GpuColorTargetBlendState) == 32)
+    assert(size_of(sdl.GpuShaderCreateInfo) == 56)
+    assert(size_of(sdl.GpuTextureCreateInfo) == 36)
+    assert(size_of(sdl.GpuBufferCreateInfo) == 12)
+    assert(size_of(sdl.GpuTransferBufferCreateInfo) == 12)
+    assert(size_of(sdl.GpuRasterizerState) == 28)
+    assert(size_of(sdl.GpuMultisampleState) == 12)
+    assert(size_of(sdl.GpuDepthStencilState) == 44)
+    assert(size_of(sdl.GpuColorTargetDescription) == 36)
+    assert(size_of(sdl.GpuGraphicsPipelineTargetInfo) == 24)
+    assert(size_of(sdl.GpuGraphicsPipelineCreateInfo) == 168)
+    assert(size_of(sdl.GpuComputePipelineCreateInfo) == 72)
+    assert(size_of(sdl.GpuColorTargetInfo) == 64)
+    assert(size_of(sdl.GpuDepthStencilTargetInfo) == 32)
+    assert(size_of(sdl.GpuBlitInfo) == 96)
+    assert(size_of(sdl.GpuBufferBinding) == 16)
+    assert(size_of(sdl.GpuTextureSamplerBinding) == 16)
+    assert(size_of(sdl.GpuStorageBufferReadWriteBinding) == 16)
+    assert(size_of(sdl.GpuStorageTextureReadWriteBinding) == 24)
+}
+
+synctest "SDL_GPU device, buffer upload, texture, and sampler lifecycle" {
+    assert(sdl.gpu_num_drivers() >= 0)
+    let dev = sdl.GpuDevice.create(sdl.GPU_SHADERFORMAT_SPIRV) ! {
+        // Headless CI without Vulkan/GPU driver may not create a GPU device
+        return
+    }
+    defer dev.destroy()
+
+    assert(dev.driver_name().length > 0)
+    assert((dev.shader_formats() & sdl.GPU_SHADERFORMAT_SPIRV) != 0)
+    assert(dev.supports_texture_format(sdl.GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, sdl.GPU_TEXTURETYPE_2D, sdl.GPU_TEXTUREUSAGE_COLOR_TARGET | sdl.GPU_TEXTUREUSAGE_SAMPLER))
+
+    let buf = dev.create_buffer(sdl.GPU_BUFFERUSAGE_VERTEX, 64) ! { assert(false) return }
+    defer buf.release()
+    let tb = dev.create_transfer_buffer(64) ! { assert(false) return }
+    defer tb.release()
+
+    let payload: [u8 x 4] = { 1, 2, 3, 4 }
+    tb.write_bytes(payload) ! { assert(false) return }
+
+    let tex = dev.create_texture(sdl.GpuTextureCreateInfo {
+        type: sdl.GPU_TEXTURETYPE_2D
+        format: sdl.GPU_TEXTUREFORMAT_R8G8B8A8_UNORM
+        usage: sdl.GPU_TEXTUREUSAGE_SAMPLER
+        width: 4
+        height: 4
+        layer_count_or_depth: 1
+        num_levels: 1
+    }) ! { assert(false) return }
+    defer tex.release()
+
+    let samp = dev.create_sampler(sdl.GpuSamplerCreateInfo {}) ! { assert(false) return }
+    defer samp.release()
+
+    let cmd = dev.acquire_command_buffer() ! { assert(false) return }
+    let cp = cmd.begin_copy_pass() ! { assert(false) return }
+    cp.upload_to_buffer(
+        sdl.GpuTransferBufferLocation { transfer_buffer: tb.handle, offset: 0 },
+        sdl.GpuBufferRegion { buffer: buf.handle, offset: 0, size: 4 }
+    )
+    cp.end()
+    let fence = cmd.submit_and_acquire_fence() ! { assert(false) return }
+    defer fence.release()
+    dev.wait_fence(fence) ! { assert(false) return }
+    assert(fence.is_signaled())
+}

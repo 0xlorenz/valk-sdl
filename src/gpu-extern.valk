@@ -1,0 +1,109 @@
+// Raw C extern declarations for the SDL3 GPU API (`SDL_gpu.h`).
+
+extern fn SDL_GPUSupportsShaderFormats(format_flags: u32, name: ?cstring) bool;
+extern fn SDL_GPUSupportsProperties(props: u32) bool;
+extern fn SDL_CreateGPUDevice(format_flags: u32, debug_mode: bool, name: ?cstring) ?ptr;
+extern fn SDL_CreateGPUDeviceWithProperties(props: u32) ?ptr;
+extern fn SDL_DestroyGPUDevice(device: ?ptr) void;
+extern fn SDL_GetNumGPUDrivers() i32;
+extern fn SDL_GetGPUDriver(index: i32) ?cstring;
+extern fn SDL_GetGPUDeviceDriver(device: ?ptr) ?cstring;
+extern fn SDL_GetGPUShaderFormats(device: ?ptr) u32;
+extern fn SDL_GetGPUDeviceProperties(device: ?ptr) u32;
+
+extern fn SDL_CreateGPUComputePipeline(device: ?ptr, createinfo: *GpuComputePipelineCreateInfo) ?ptr;
+extern fn SDL_CreateGPUGraphicsPipeline(device: ?ptr, createinfo: *GpuGraphicsPipelineCreateInfo) ?ptr;
+extern fn SDL_CreateGPUSampler(device: ?ptr, createinfo: *GpuSamplerCreateInfo) ?ptr;
+extern fn SDL_CreateGPUShader(device: ?ptr, createinfo: *GpuShaderCreateInfo) ?ptr;
+extern fn SDL_CreateGPUTexture(device: ?ptr, createinfo: *GpuTextureCreateInfo) ?ptr;
+extern fn SDL_CreateGPUBuffer(device: ?ptr, createinfo: *GpuBufferCreateInfo) ?ptr;
+extern fn SDL_CreateGPUTransferBuffer(device: ?ptr, createinfo: *GpuTransferBufferCreateInfo) ?ptr;
+
+extern fn SDL_SetGPUBufferName(device: ?ptr, buffer: ?ptr, text: ?cstring) void;
+extern fn SDL_SetGPUTextureName(device: ?ptr, texture: ?ptr, text: ?cstring) void;
+extern fn SDL_InsertGPUDebugLabel(command_buffer: ?ptr, text: ?cstring) void;
+extern fn SDL_PushGPUDebugGroup(command_buffer: ?ptr, name: ?cstring) void;
+extern fn SDL_PopGPUDebugGroup(command_buffer: ?ptr) void;
+
+extern fn SDL_ReleaseGPUTexture(device: ?ptr, texture: ?ptr) void;
+extern fn SDL_ReleaseGPUSampler(device: ?ptr, sampler: ?ptr) void;
+extern fn SDL_ReleaseGPUBuffer(device: ?ptr, buffer: ?ptr) void;
+extern fn SDL_ReleaseGPUTransferBuffer(device: ?ptr, transfer_buffer: ?ptr) void;
+extern fn SDL_ReleaseGPUComputePipeline(device: ?ptr, compute_pipeline: ?ptr) void;
+extern fn SDL_ReleaseGPUShader(device: ?ptr, shader: ?ptr) void;
+extern fn SDL_ReleaseGPUGraphicsPipeline(device: ?ptr, graphics_pipeline: ?ptr) void;
+
+extern fn SDL_AcquireGPUCommandBuffer(device: ?ptr) ?ptr;
+extern fn SDL_PushGPUVertexUniformData(command_buffer: ?ptr, slot_index: u32, data: ?ptr, length: u32) void;
+extern fn SDL_PushGPUFragmentUniformData(command_buffer: ?ptr, slot_index: u32, data: ?ptr, length: u32) void;
+extern fn SDL_PushGPUComputeUniformData(command_buffer: ?ptr, slot_index: u32, data: ?ptr, length: u32) void;
+
+extern fn SDL_BeginGPURenderPass(command_buffer: ?ptr, color_target_infos: ?*[GpuColorTargetInfo], num_color_targets: u32, depth_stencil_target_info: ?*GpuDepthStencilTargetInfo) ?ptr;
+extern fn SDL_BindGPUGraphicsPipeline(render_pass: ?ptr, graphics_pipeline: ?ptr) void;
+extern fn SDL_SetGPUViewport(render_pass: ?ptr, viewport: *GpuViewport) void;
+extern fn SDL_SetGPUScissor(render_pass: ?ptr, scissor: *Rect) void;
+extern fn SDL_SetGPUBlendConstants(render_pass: ?ptr, blend_constants: FColor) void;
+extern fn SDL_SetGPUStencilReference(render_pass: ?ptr, reference: u8) void;
+extern fn SDL_BindGPUVertexBuffers(render_pass: ?ptr, first_slot: u32, bindings: ?*[GpuBufferBinding], num_bindings: u32) void;
+extern fn SDL_BindGPUIndexBuffer(render_pass: ?ptr, binding: *GpuBufferBinding, index_element_size: i32) void;
+extern fn SDL_BindGPUVertexSamplers(render_pass: ?ptr, first_slot: u32, bindings: ?*[GpuTextureSamplerBinding], num_bindings: u32) void;
+extern fn SDL_BindGPUVertexStorageTextures(render_pass: ?ptr, first_slot: u32, storage_textures: ?*[?ptr], num_bindings: u32) void;
+extern fn SDL_BindGPUVertexStorageBuffers(render_pass: ?ptr, first_slot: u32, storage_buffers: ?*[?ptr], num_bindings: u32) void;
+extern fn SDL_BindGPUFragmentSamplers(render_pass: ?ptr, first_slot: u32, bindings: ?*[GpuTextureSamplerBinding], num_bindings: u32) void;
+extern fn SDL_BindGPUFragmentStorageTextures(render_pass: ?ptr, first_slot: u32, storage_textures: ?*[?ptr], num_bindings: u32) void;
+extern fn SDL_BindGPUFragmentStorageBuffers(render_pass: ?ptr, first_slot: u32, storage_buffers: ?*[?ptr], num_bindings: u32) void;
+extern fn SDL_DrawGPUIndexedPrimitives(render_pass: ?ptr, num_indices: u32, num_instances: u32, first_index: u32, vertex_offset: i32, first_instance: u32) void;
+extern fn SDL_DrawGPUPrimitives(render_pass: ?ptr, num_vertices: u32, num_instances: u32, first_vertex: u32, first_instance: u32) void;
+extern fn SDL_DrawGPUPrimitivesIndirect(render_pass: ?ptr, buffer: ?ptr, offset: u32, draw_count: u32) void;
+extern fn SDL_DrawGPUIndexedPrimitivesIndirect(render_pass: ?ptr, buffer: ?ptr, offset: u32, draw_count: u32) void;
+extern fn SDL_EndGPURenderPass(render_pass: ?ptr) void;
+
+extern fn SDL_BeginGPUComputePass(command_buffer: ?ptr, storage_texture_bindings: ?*[GpuStorageTextureReadWriteBinding], num_storage_texture_bindings: u32, storage_buffer_bindings: ?*[GpuStorageBufferReadWriteBinding], num_storage_buffer_bindings: u32) ?ptr;
+extern fn SDL_BindGPUComputePipeline(compute_pass: ?ptr, compute_pipeline: ?ptr) void;
+extern fn SDL_BindGPUComputeSamplers(compute_pass: ?ptr, first_slot: u32, bindings: ?*[GpuTextureSamplerBinding], num_bindings: u32) void;
+extern fn SDL_BindGPUComputeStorageTextures(compute_pass: ?ptr, first_slot: u32, storage_textures: ?*[?ptr], num_bindings: u32) void;
+extern fn SDL_BindGPUComputeStorageBuffers(compute_pass: ?ptr, first_slot: u32, storage_buffers: ?*[?ptr], num_bindings: u32) void;
+extern fn SDL_DispatchGPUCompute(compute_pass: ?ptr, groupcount_x: u32, groupcount_y: u32, groupcount_z: u32) void;
+extern fn SDL_DispatchGPUComputeIndirect(compute_pass: ?ptr, buffer: ?ptr, offset: u32) void;
+extern fn SDL_EndGPUComputePass(compute_pass: ?ptr) void;
+
+extern fn SDL_MapGPUTransferBuffer(device: ?ptr, transfer_buffer: ?ptr, cycle: bool) ?ptr;
+extern fn SDL_UnmapGPUTransferBuffer(device: ?ptr, transfer_buffer: ?ptr) void;
+
+extern fn SDL_BeginGPUCopyPass(command_buffer: ?ptr) ?ptr;
+extern fn SDL_UploadToGPUTexture(copy_pass: ?ptr, source: *GpuTextureTransferInfo, destination: *GpuTextureRegion, cycle: bool) void;
+extern fn SDL_UploadToGPUBuffer(copy_pass: ?ptr, source: *GpuTransferBufferLocation, destination: *GpuBufferRegion, cycle: bool) void;
+extern fn SDL_CopyGPUTextureToTexture(copy_pass: ?ptr, source: *GpuTextureLocation, destination: *GpuTextureLocation, w: u32, h: u32, d: u32, cycle: bool) void;
+extern fn SDL_CopyGPUBufferToBuffer(copy_pass: ?ptr, source: *GpuBufferLocation, destination: *GpuBufferLocation, size: u32, cycle: bool) void;
+extern fn SDL_DownloadFromGPUTexture(copy_pass: ?ptr, source: *GpuTextureRegion, destination: *GpuTextureTransferInfo) void;
+extern fn SDL_DownloadFromGPUBuffer(copy_pass: ?ptr, source: *GpuBufferRegion, destination: *GpuTransferBufferLocation) void;
+extern fn SDL_EndGPUCopyPass(copy_pass: ?ptr) void;
+
+extern fn SDL_GenerateMipmapsForGPUTexture(command_buffer: ?ptr, texture: ?ptr) void;
+extern fn SDL_BlitGPUTexture(command_buffer: ?ptr, info: *GpuBlitInfo) void;
+
+extern fn SDL_WindowSupportsGPUSwapchainComposition(device: ?ptr, window: ?ptr, swapchain_composition: i32) bool;
+extern fn SDL_WindowSupportsGPUPresentMode(device: ?ptr, window: ?ptr, present_mode: i32) bool;
+extern fn SDL_ClaimWindowForGPUDevice(device: ?ptr, window: ?ptr) bool;
+extern fn SDL_ReleaseWindowFromGPUDevice(device: ?ptr, window: ?ptr) void;
+extern fn SDL_SetGPUSwapchainParameters(device: ?ptr, window: ?ptr, swapchain_composition: i32, present_mode: i32) bool;
+extern fn SDL_SetGPUAllowedFramesInFlight(device: ?ptr, allowed_frames_in_flight: u32) bool;
+extern fn SDL_GetGPUSwapchainTextureFormat(device: ?ptr, window: ?ptr) i32;
+extern fn SDL_AcquireGPUSwapchainTexture(command_buffer: ?ptr, window: ?ptr, swapchain_texture: *?ptr, swapchain_texture_width: ?*u32, swapchain_texture_height: ?*u32) bool;
+extern fn SDL_WaitForGPUSwapchain(device: ?ptr, window: ?ptr) bool;
+extern fn SDL_WaitAndAcquireGPUSwapchainTexture(command_buffer: ?ptr, window: ?ptr, swapchain_texture: *?ptr, swapchain_texture_width: ?*u32, swapchain_texture_height: ?*u32) bool;
+
+extern fn SDL_SubmitGPUCommandBuffer(command_buffer: ?ptr) bool;
+extern fn SDL_SubmitGPUCommandBufferAndAcquireFence(command_buffer: ?ptr) ?ptr;
+extern fn SDL_CancelGPUCommandBuffer(command_buffer: ?ptr) bool;
+extern fn SDL_WaitForGPUIdle(device: ?ptr) bool;
+extern fn SDL_WaitForGPUFences(device: ?ptr, wait_all: bool, fences: ?*[?ptr], num_fences: u32) bool;
+extern fn SDL_QueryGPUFence(device: ?ptr, fence: ?ptr) bool;
+extern fn SDL_ReleaseGPUFence(device: ?ptr, fence: ?ptr) void;
+
+extern fn SDL_GPUTextureFormatTexelBlockSize(format: i32) u32;
+extern fn SDL_GPUTextureSupportsFormat(device: ?ptr, format: i32, type: i32, usage: u32) bool;
+extern fn SDL_GPUTextureSupportsSampleCount(device: ?ptr, format: i32, sample_count: i32) bool;
+extern fn SDL_CalculateGPUTextureFormatSize(format: i32, width: u32, height: u32, depth_or_layer_count: u32) u32;
+extern fn SDL_GetPixelFormatFromGPUTextureFormat(format: i32) u32;
+extern fn SDL_GetGPUTextureFormatFromPixelFormat(format: u32) i32;
