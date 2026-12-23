@@ -426,10 +426,11 @@
     }
 
     /// Begins a render pass targeting the given color and optional depth-stencil attachments.
-    + fn begin_render_pass(color_targets: local &[GpuColorTargetInfo], depth_target: ?*GpuDepthStencilTargetInfo (null)) GpuRenderPass !SdlError {
+    + fn begin_render_pass(color_targets: local &[GpuColorTargetInfo], depth_target: ?local &GpuDepthStencilTargetInfo (null)) GpuRenderPass !SdlError {
         let h = this.handle ?? throw .failed("Command buffer already submitted")
         let cptr: ?*[GpuColorTargetInfo] = color_targets.length > 0 ? color_targets.data.@cast(*[GpuColorTargetInfo]) : null
-        let rp = @unsafe(SDL_BeginGPURenderPass(h, cptr, color_targets.length.to(u32), depth_target))
+        let dptr: ?*GpuDepthStencilTargetInfo = isset(depth_target) ? depth_target.@cast(*GpuDepthStencilTargetInfo) : null
+        let rp = @unsafe(SDL_BeginGPURenderPass(h, cptr, color_targets.length.to(u32), dptr))
         if !isset(rp) : throw .failed(get_error())
         return GpuRenderPass { handle: rp }
     }
