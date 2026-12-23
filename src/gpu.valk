@@ -150,6 +150,43 @@
         return GpuShader { device: h, handle: sh }
     }
 
+    /// Creates a graphics pipeline from safe Valk slices and shaders (no raw pointers required).
+    + fn create_graphics_pipeline_slices(
+        vertex_shader: GpuShader,
+        fragment_shader: GpuShader,
+        color_targets: local &[GpuColorTargetDescription],
+        vertex_buffers: local &[GpuVertexBufferDescription] (.{}),
+        vertex_attributes: local &[GpuVertexAttribute] (.{}),
+        depth_stencil_format: i32 (GPU_TEXTUREFORMAT_INVALID),
+        has_depth_stencil_target: bool (false),
+        primitive_type: i32 (GPU_PRIMITIVETYPE_TRIANGLELIST),
+        rasterizer_state: GpuRasterizerState (.{}),
+        multisample_state: GpuMultisampleState (.{}),
+        depth_stencil_state: GpuDepthStencilState (.{})
+    ) GpuGraphicsPipeline !SdlError {
+        let info = GpuGraphicsPipelineCreateInfo {
+            vertex_shader: vertex_shader.handle
+            fragment_shader: fragment_shader.handle
+            vertex_input_state: GpuVertexInputState {
+                vertex_buffer_descriptions: vertex_buffers.length > 0 ? vertex_buffers.data.@cast(*[GpuVertexBufferDescription]) : null
+                num_vertex_buffers: vertex_buffers.length.to(u32)
+                vertex_attributes: vertex_attributes.length > 0 ? vertex_attributes.data.@cast(*[GpuVertexAttribute]) : null
+                num_vertex_attributes: vertex_attributes.length.to(u32)
+            }
+            primitive_type: primitive_type
+            rasterizer_state: rasterizer_state
+            multisample_state: multisample_state
+            depth_stencil_state: depth_stencil_state
+            target_info: GpuGraphicsPipelineTargetInfo {
+                color_target_descriptions: color_targets.length > 0 ? color_targets.data.@cast(*[GpuColorTargetDescription]) : null
+                num_color_targets: color_targets.length.to(u32)
+                depth_stencil_format: depth_stencil_format
+                has_depth_stencil_target: has_depth_stencil_target
+            }
+        }
+        return this.create_graphics_pipeline(info) !>
+    }
+
     /// Creates a graphics pipeline from `info`.
     + fn create_graphics_pipeline(info: GpuGraphicsPipelineCreateInfo) GpuGraphicsPipeline !SdlError {
         let h = this.handle ?? throw .failed("GPU device is destroyed")
@@ -332,6 +369,17 @@
         this.unmap()
     }
 
+    /// Copies a typed slice `src` into the mapped transfer buffer at `byte_offset` with bounds checking.
+    + fn write_slice[T](src: local &[T], byte_offset: uint (0), cycle: bool (false)) !SdlError {
+        let byte_len = src.length * size_of(T)
+        if byte_offset + byte_len > this.size.to(uint) : throw .failed("Transfer buffer write out of bounds")
+        let p = this.map(cycle) !>
+        if byte_len > 0 {
+            @memcpy(src.data, p.@offset(byte_offset.to(int)), byte_len)
+        }
+        this.unmap()
+    }
+
     + fn release() {
         let d = this.device ?? return
         let h = this.handle ?? return
@@ -413,16 +461,34 @@
         @unsafe : SDL_PushGPUVertexUniformData(h, slot, data, length)
     }
 
+    /// Safely pushes a typed uniform struct to a vertex shader slot (0..3).
+    + fn push_vertex_uniform_data[T](slot: u32, data: local &T) {
+        let h = this.handle ?? return
+        @unsafe : SDL_PushGPUVertexUniformData(h, slot, data.@cast(ptr), size_of(T).to(u32))
+    }
+
     /// Pushes uniform data to a fragment shader slot (0..3).
     + fn push_fragment_uniform(slot: u32, data: ptr, length: u32) {
         let h = this.handle ?? return
         @unsafe : SDL_PushGPUFragmentUniformData(h, slot, data, length)
     }
 
+    /// Safely pushes a typed uniform struct to a fragment shader slot (0..3).
+    + fn push_fragment_uniform_data[T](slot: u32, data: local &T) {
+        let h = this.handle ?? return
+        @unsafe : SDL_PushGPUFragmentUniformData(h, slot, data.@cast(ptr), size_of(T).to(u32))
+    }
+
     /// Pushes uniform data to a compute shader slot (0..3).
     + fn push_compute_uniform(slot: u32, data: ptr, length: u32) {
         let h = this.handle ?? return
         @unsafe : SDL_PushGPUComputeUniformData(h, slot, data, length)
+    }
+
+    /// Safely pushes a typed uniform struct to a compute shader slot (0..3).
+    + fn push_compute_uniform_data[T](slot: u32, data: local &T) {
+        let h = this.handle ?? return
+        @unsafe : SDL_PushGPUComputeUniformData(h, slot, data.@cast(ptr), size_of(T).to(u32))
     }
 
     /// Begins a render pass targeting the given color and optional depth-stencil attachments.
