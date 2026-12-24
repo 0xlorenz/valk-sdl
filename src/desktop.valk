@@ -53,6 +53,62 @@
     @unsafe : return p[0]
 }
 
+/// Returns the currently active `DisplayMode` for `display_id`, or `null` on error.
++ fn get_current_display_mode(display_id: u32) ?DisplayMode {
+    let p = SDL_GetCurrentDisplayMode(display_id)
+    if !isset(p) : return null
+    @unsafe : return p[0]
+}
+
+/// Returns all supported exclusive fullscreen display modes for `display_id`.
++ fn get_fullscreen_display_modes(display_id: u32) Array[DisplayMode] {
+    let out = Array[DisplayMode]{}
+    let count: i32 = 0
+    let list = SDL_GetFullscreenDisplayModes(display_id, &count)
+    if !isset(list) : return out
+    let i: i32 = 0
+    while i < count {
+        let mp = { @unsafe : <- list[i.to(uint)] }
+        if isset(mp) {
+            @unsafe : out.append(mp.@cast(*[DisplayMode])[0])
+        }
+        i++
+    }
+    @unsafe : SDL_free(list.@cast(?ptr))
+    return out
+}
+
+/// Finds the closest supported fullscreen `DisplayMode` on `display_id`, or `null` if none matches.
++ fn get_closest_fullscreen_display_mode(display_id: u32, w: i32, h: i32, refresh_rate: f32 (0.0), include_high_density_modes: bool (true)) ?DisplayMode {
+    let closest = DisplayMode{}
+    if SDL_GetClosestFullscreenDisplayMode(display_id, w, h, refresh_rate, include_high_density_modes, &closest) {
+        return closest
+    }
+    return null
+}
+
+/// Returns the display ID containing `point` in global desktop coordinates, or `0` on failure.
++ fn get_display_for_point(point: Point) u32 {
+    let p = point
+    return SDL_GetDisplayForPoint(&p)
+}
+
+/// Returns the display ID containing the largest area of `rect`, or `0` on failure.
++ fn get_display_for_rect(rect: Rect) u32 {
+    let r = rect
+    return SDL_GetDisplayForRect(&r)
+}
+
+/// Returns the current orientation of `display_id`.
++ fn get_current_display_orientation(display_id: u32) DisplayOrientation {
+    return orientation_from_i32(SDL_GetCurrentDisplayOrientation(display_id))
+}
+
+/// Returns the natural (unrotated) orientation of `display_id`.
++ fn get_natural_display_orientation(display_id: u32) DisplayOrientation {
+    return orientation_from_i32(SDL_GetNaturalDisplayOrientation(display_id))
+}
+
 /// Returns the OS color scheme preference (`SystemTheme.light`, `.dark`, or `.unknown`).
 + fn get_system_theme() SystemTheme {
     let raw = SDL_GetSystemTheme()
@@ -72,6 +128,39 @@
 + fn show_simple_message_box(flags: u32, title: String, message: String, window: ?Window (null)) bool {
     let wp: ?ptr = isset(window) ? window.raw_handle() : null
     @unsafe : return SDL_ShowSimpleMessageBox(flags, title.data_cstring, message.data_cstring, wp)
+}
+
+/// Displays a native modal message box with custom `buttons`, returning the clicked button's `button_id`.
++ fn show_message_box(flags: u32, title: String, message: String, buttons: local &[MessageBoxButton], window: ?Window (null)) i32 !SdlError {
+    let n: i32 = buttons.length > 0x7fffffff ? 0x7fffffff : buttons.length.to(i32)
+    let c_btns = [SdlMessageBoxButtonData]{ SdlMessageBoxButtonData{} x n.to(uint) }
+    let i: uint = 0
+    while i < n.to(uint) {
+        let b = buttons[i]
+        @unsafe : c_btns[i] = SdlMessageBoxButtonData{
+            flags: b.flags,
+            button_id: b.button_id,
+            text: b.text.data_cstring
+        }
+        i++
+    }
+    let wp: ?ptr = isset(window) ? window.raw_handle() : null
+    let bptr: ?*[SdlMessageBoxButtonData] = n > 0 ? c_btns.data : null
+    let data = {
+        @unsafe : <- SdlMessageBoxData{
+            flags: flags,
+            window: wp,
+            title: title.data_cstring,
+            message: message.data_cstring,
+            numbuttons: n,
+            buttons: bptr,
+            color_scheme: null
+        }
+    }
+    let clicked: i32 = 0
+    let ok = SDL_ShowMessageBox(&data, &clicked)
+    if !ok : throw .failed(get_error())
+    return clicked
 }
 
 // Clipboard & Primary Selection

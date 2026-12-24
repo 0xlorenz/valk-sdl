@@ -86,3 +86,102 @@ synctest "SDL_GPU device, buffer upload, texture, and sampler lifecycle" {
     dev.wait_fence(fence) ! { assert(false) return }
     assert(fence.is_signaled())
 }
+
+synctest "SDL_GPU safe helpers, readback, fences, debug labels, and format conversions" {
+    assert(sdl.gpu_texture_format_texel_block_size(sdl.GPU_TEXTUREFORMAT_R8G8B8A8_UNORM) == 4)
+    assert(sdl.gpu_calculate_texture_format_size(sdl.GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 4, 4, 1) == 64)
+    let pf = sdl.gpu_pixel_format_from_texture_format(sdl.GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
+    assert(pf != 0)
+    assert(sdl.gpu_texture_format_from_pixel_format(pf) == sdl.GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)
+
+    let props = sdl.Properties.create() ! { assert(false) return }
+    defer props.destroy()
+    assert(props.set_boolean(sdl.PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true))
+    let _ = sdl.gpu_supports_properties(props)
+
+    let dev = sdl.GpuDevice.create_with_properties(props) ! {
+        // Headless CI without Vulkan/GPU driver may not create a GPU device
+        return
+    }
+    defer dev.destroy()
+    assert(dev.is_valid && isset(dev.raw_handle()))
+    assert(dev.properties() != 0)
+
+    let src_buf = dev.create_buffer(sdl.GPU_BUFFERUSAGE_VERTEX, 32) ! { assert(false) return }
+    defer src_buf.release()
+    let dst_buf = dev.create_buffer(sdl.GPU_BUFFERUSAGE_VERTEX, 32) ! { assert(false) return }
+    defer dst_buf.release()
+    assert(src_buf.is_valid && dst_buf.is_valid)
+    dev.set_buffer_name(src_buf, "test_src_buf")
+
+    let up_tb = dev.create_transfer_buffer(32, sdl.GPU_TRANSFERBUFFERUSAGE_UPLOAD) ! { assert(false) return }
+    defer up_tb.release()
+    let down_tb = dev.create_transfer_buffer(32, sdl.GPU_TRANSFERBUFFERUSAGE_DOWNLOAD) ! { assert(false) return }
+    defer down_tb.release()
+
+    // Safe zero-copy map_bytes guard
+    let map = up_tb.map_bytes(false) ! { assert(false) return }
+    assert(map.is_mapped && map.bytes().length == 32)
+    let mb = map.bytes()
+    mb[0] = 0xde
+    mb[1] = 0xad
+    mb[2] = 0xbe
+    mb[3] = 0xef
+    map.unmap()
+    map.unmap()
+    assert(!map.is_mapped && map.bytes().length == 0)
+
+    // Bounds-check rejection on transfer buffers
+    let too_big = [u8]{ 0 x 64 }
+    let oob_write = true
+    up_tb.write_bytes(too_big) ! { oob_write = false }
+    assert(!oob_write)
+    let oob_read = true
+    down_tb.read_bytes_into(too_big) ! { oob_read = false }
+    assert(!oob_read)
+
+    // Safe typed upload -> GPU buffer copy -> download -> fence wait -> readback!
+    let cmd = dev.acquire_command_buffer() ! { assert(false) return }
+    assert(cmd.is_valid)
+    cmd.push_debug_group("upload-copy-download")
+    cmd.insert_debug_label("copy_pass")
+    let cp = cmd.begin_copy_pass() ! { assert(false) return }
+    assert(cp.is_valid)
+    cp.upload_buffer(up_tb, 0, src_buf, 0, 4)
+    cp.copy_buffer(src_buf, 0, dst_buf, 0, 4)
+    cp.download_buffer(dst_buf, 0, 4, down_tb, 0)
+    cp.end()
+    assert(!cp.is_valid)
+    cmd.pop_debug_group()
+
+    let fence = cmd.submit_and_acquire_fence() ! { assert(false) return }
+    defer fence.release()
+    assert(!cmd.is_valid && fence.is_valid)
+    let flist = [sdl.GpuFence]{ fence }
+    dev.wait_fences(flist, true) ! { assert(false) return }
+    assert(fence.is_signaled())
+
+    let readback = [u8]{ 0 x 4 }
+    down_tb.read_bytes_into(readback, 0) ! { assert(false) return }
+    assert(readback[0] == 0xde && readback[1] == 0xad && readback[2] == 0xbe && readback[3] == 0xef)
+
+    // Safe struct builders
+    let tex = dev.create_texture(sdl.GpuTextureCreateInfo {
+        type: sdl.GPU_TEXTURETYPE_2D
+        format: sdl.GPU_TEXTUREFORMAT_R8G8B8A8_UNORM
+        usage: sdl.GPU_TEXTUREUSAGE_COLOR_TARGET | sdl.GPU_TEXTUREUSAGE_SAMPLER
+        width: 4
+        height: 4
+    }) ! { assert(false) return }
+    defer tex.release()
+    dev.set_texture_name(tex, "test_tex")
+    let samp = dev.create_sampler(sdl.GpuSamplerCreateInfo {}) ! { assert(false) return }
+    defer samp.release()
+
+    let ct = sdl.GpuColorTargetInfo.from_texture(tex)
+    assert(ct.texture == tex.handle)
+    let vb = sdl.GpuBufferBinding.from(src_buf, 4)
+    assert(vb.buffer == src_buf.handle && vb.offset == 4)
+    let tsb = sdl.GpuTextureSamplerBinding.from(tex, samp)
+    assert(tsb.texture == tex.handle && tsb.sampler == samp.handle)
+}

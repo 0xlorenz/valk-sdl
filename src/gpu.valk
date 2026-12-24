@@ -20,6 +20,12 @@
     }
 }
 
+/// Returns whether a GPU driver supports the configuration in `props`.
++ fn gpu_supports_properties(props: Properties) bool {
+    if !props.is_valid : return false
+    return SDL_GPUSupportsProperties(props.id())
+}
+
 /// Returns the texel block size in bytes for a GPU texture format.
 + fn gpu_texture_format_texel_block_size(format: i32) u32 {
     return SDL_GPUTextureFormatTexelBlockSize(format)
@@ -28,6 +34,16 @@
 /// Calculates the total byte size of a texture with the given format and dimensions.
 + fn gpu_calculate_texture_format_size(format: i32, width: u32, height: u32, depth_or_layer_count: u32 (1)) u32 {
     return SDL_CalculateGPUTextureFormatSize(format, width, height, depth_or_layer_count)
+}
+
+/// Converts a `GPU_TEXTUREFORMAT_*` value to its matching `PIXELFORMAT_*` value, or `0` if none.
++ fn gpu_pixel_format_from_texture_format(format: i32) u32 {
+    return SDL_GetPixelFormatFromGPUTextureFormat(format)
+}
+
+/// Converts a `PIXELFORMAT_*` value to its matching `GPU_TEXTUREFORMAT_*` value, or `GPU_TEXTUREFORMAT_INVALID`.
++ fn gpu_texture_format_from_pixel_format(format: u32) i32 {
+    return SDL_GetGPUTextureFormatFromPixelFormat(format)
 }
 
 /// A swapchain texture acquisition result returned by `GpuCommandBuffer.wait_and_acquire_swapchain_texture()`.
@@ -55,6 +71,19 @@
         return GpuDevice { handle: h }
     }
 
+    /// Creates a GPU device configured via an SDL3 `Properties` group (`PROP_GPU_DEVICE_CREATE_*`).
+    + static fn create_with_properties(props: Properties) GpuDevice !SdlError {
+        if !props.is_valid : throw .failed("properties handle is invalid")
+        let h = SDL_CreateGPUDeviceWithProperties(props.id())
+        if !isset(h) : throw .failed(get_error())
+        return GpuDevice { handle: h }
+    }
+
+    /// Returns the raw `SDL_GPUDevice*` pointer, or `null` if destroyed.
+    + fn raw_handle() ?ptr { return this.handle }
+    /// Returns `true` if this GPU device has not been destroyed.
+    + get is_valid: bool { return isset(this.handle) }
+
     /// Destroys the GPU device. Safe to call multiple times.
     + fn destroy() {
         let h = this.handle ?? return
@@ -74,6 +103,12 @@
     + fn shader_formats() u32 {
         let h = this.handle ?? return 0
         @unsafe : return SDL_GetGPUShaderFormats(h)
+    }
+
+    /// Returns the read-only `SDL_PropertiesID` describing this GPU device, or `0` if destroyed.
+    + fn properties() u32 {
+        let h = this.handle ?? return 0
+        @unsafe : return SDL_GetGPUDeviceProperties(h)
     }
 
     /// Claims `window` for presentation by this GPU device.
@@ -109,6 +144,38 @@
         let h = this.handle ?? return false
         let wh = window.handle ?? return false
         @unsafe : return SDL_WindowSupportsGPUPresentMode(h, wh, present_mode)
+    }
+
+    /// Returns whether `composition` (`GPU_SWAPCHAINCOMPOSITION_*`) is supported for `window`.
+    + fn supports_swapchain_composition(window: Window, composition: i32) bool {
+        let h = this.handle ?? return false
+        let wh = window.handle ?? return false
+        @unsafe : return SDL_WindowSupportsGPUSwapchainComposition(h, wh, composition)
+    }
+
+    /// Blocks until a swapchain image becomes available for `window` without acquiring it.
+    + fn wait_for_swapchain(window: Window) !SdlError {
+        let h = this.handle ?? throw .failed("GPU device is destroyed")
+        let wh = window.handle ?? throw .failed("Window is destroyed")
+        if !@unsafe(SDL_WaitForGPUSwapchain(h, wh)) : throw .failed(get_error())
+    }
+
+    /// Assigns a debug label to `buffer` visible in GPU profilers (RenderDoc, Xcode, PIX).
+    + fn set_buffer_name(buffer: GpuBuffer, name: local &[u8]) {
+        let h = this.handle ?? return
+        let bh = buffer.handle ?? return
+        with_cstr_void(name, fn(cname: ?cstring) {
+            @unsafe : SDL_SetGPUBufferName(h, bh, cname)
+        })
+    }
+
+    /// Assigns a debug label to `texture` visible in GPU profilers (RenderDoc, Xcode, PIX).
+    + fn set_texture_name(texture: GpuTexture, name: local &[u8]) {
+        let h = this.handle ?? return
+        let th = texture.handle ?? return
+        with_cstr_void(name, fn(cname: ?cstring) {
+            @unsafe : SDL_SetGPUTextureName(h, th, cname)
+        })
     }
 
     /// Sets the allowed number of frames in flight (1..3).
@@ -282,12 +349,49 @@
         let arr: [?ptr x 1] = { fh }
         if !@unsafe(SDL_WaitForGPUFences(h, true, (&arr[0]).@cast(*[?ptr]), 1)) : throw .failed(get_error())
     }
+
+    /// Waits on one or all (`wait_all`) of `fences` (zero-alloc for up to 16 fences).
+    + fn wait_fences(fences: local &[GpuFence], wait_all: bool (true)) !SdlError {
+        let h = this.handle ?? throw .failed("GPU device is destroyed")
+        if fences.length == 0 : return
+        if fences.length <= 16 {
+            let stack_ptrs: [?ptr x 16] = .{ null ... }
+            let n: u32 = 0
+            let i: uint = 0
+            while i < fences.length {
+                let fh = fences[i].handle
+                if isset(fh) {
+                    stack_ptrs[n.to(uint)] = fh
+                    n++
+                }
+                i++
+            }
+            if n == 0 : return
+            if !@unsafe(SDL_WaitForGPUFences(h, wait_all, (&stack_ptrs[0]).@cast(*[?ptr]), n)) : throw .failed(get_error())
+            return
+        }
+        let heap_ptrs = [?ptr]{ null x fences.length }
+        let n: u32 = 0
+        let i: uint = 0
+        while i < fences.length {
+            let fh = fences[i].handle
+            if isset(fh) {
+                heap_ptrs[n.to(uint)] = fh
+                n++
+            }
+            i++
+        }
+        if n == 0 : return
+        if !@unsafe(SDL_WaitForGPUFences(h, wait_all, heap_ptrs.data, n)) : throw .failed(get_error())
+    }
 }
 
 /// GPU shader module (`SDL_GPUShader`).
 + class GpuShader {
     device: ?ptr
     + handle: ?ptr
+
+    + get is_valid: bool { return isset(this.handle) }
 
     + fn release() {
         let d = this.device ?? return
@@ -302,6 +406,8 @@
     device: ?ptr
     + handle: ?ptr
 
+    + get is_valid: bool { return isset(this.handle) }
+
     + fn release() {
         let d = this.device ?? return
         let h = this.handle ?? return
@@ -314,6 +420,8 @@
 + class GpuComputePipeline {
     device: ?ptr
     + handle: ?ptr
+
+    + get is_valid: bool { return isset(this.handle) }
 
     + fn release() {
         let d = this.device ?? return
@@ -329,11 +437,40 @@
     + handle: ?ptr
     + size: u32
 
+    + get is_valid: bool { return isset(this.handle) }
+
     + fn release() {
         let d = this.device ?? return
         let h = this.handle ?? return
         this.handle = null
         @unsafe : SDL_ReleaseGPUBuffer(d, h)
+    }
+}
+
+/// Active CPU mapping guard for a `GpuTransferBuffer`. Call `unmap()` when finished.
++ class GpuTransferBufferMap {
+    tb: GpuTransferBuffer
+    data: ?ptr (null)
+    byte_len: uint (0)
+    active: bool (false)
+
+    /// Returns `true` while this mapping is active.
+    + get is_mapped: bool { return this.active }
+
+    /// Returns a bounds-checked mutable slice over the mapped transfer buffer memory (empty after `unmap()`).
+    + fn bytes() local mut &[u8] {
+        if !this.active : return [u8]{}
+        let p = this.data ?? return [u8]{}
+        @unsafe : return [u8]{ owner: null, data: p.@cast(*[u8]), length: this.byte_len }
+    }
+
+    /// Unmaps the underlying transfer buffer. Safe to call multiple times.
+    + fn unmap() {
+        if !this.active : return
+        this.active = false
+        this.data = null
+        this.byte_len = 0
+        this.tb.unmap()
     }
 }
 
@@ -343,6 +480,8 @@
     + handle: ?ptr
     + size: u32
 
+    + get is_valid: bool { return isset(this.handle) }
+
     /// Maps the transfer buffer into CPU memory and returns its raw pointer.
     + fn map(cycle: bool (false)) ptr !SdlError {
         let d = this.device ?? throw .failed("Transfer buffer released")
@@ -350,6 +489,17 @@
         let p = @unsafe(SDL_MapGPUTransferBuffer(d, h, cycle))
         if !isset(p) : throw .failed(get_error())
         return p
+    }
+
+    /// Maps the transfer buffer and returns a safe `GpuTransferBufferMap` guard with bounds-checked `.bytes()`.
+    + fn map_bytes(cycle: bool (false)) GpuTransferBufferMap !SdlError {
+        let p = this.map(cycle) !>
+        return GpuTransferBufferMap{
+            tb: this,
+            data: p,
+            byte_len: this.size.to(uint),
+            active: true
+        }
     }
 
     /// Unmaps a previously mapped transfer buffer.
@@ -361,7 +511,8 @@
 
     /// Copies `src` bytes into the mapped transfer buffer at `offset` (mapping and unmapping automatically).
     + fn write_bytes(src: local &[u8], offset: uint (0), cycle: bool (false)) !SdlError {
-        if offset + src.length > this.size.to(uint) : throw .failed("Transfer buffer write out of bounds")
+        let cap = this.size.to(uint)
+        if offset > cap || src.length > cap - offset : throw .failed("Transfer buffer write out of bounds")
         let p = this.map(cycle) !>
         if src.length > 0 {
             @memcpy(src.data, p.@offset(offset.to(int)), src.length)
@@ -371,11 +522,41 @@
 
     /// Copies a typed slice `src` into the mapped transfer buffer at `byte_offset` with bounds checking.
     + fn write_slice[T](src: local &[T], byte_offset: uint (0), cycle: bool (false)) !SdlError {
-        let byte_len = src.length * size_of(T)
-        if byte_offset + byte_len > this.size.to(uint) : throw .failed("Transfer buffer write out of bounds")
+        let elem_sz = size_of(T)
+        let cap = this.size.to(uint)
+        if byte_offset > cap : throw .failed("Transfer buffer write out of bounds")
+        let avail = cap - byte_offset
+        if elem_sz > 0 && src.length > avail / elem_sz : throw .failed("Transfer buffer write out of bounds")
+        let byte_len = src.length * elem_sz
         let p = this.map(cycle) !>
         if byte_len > 0 {
             @memcpy(src.data, p.@offset(byte_offset.to(int)), byte_len)
+        }
+        this.unmap()
+    }
+
+    /// Copies bytes out of a downloaded transfer buffer at `offset` into `dst` (mapping and unmapping automatically).
+    + fn read_bytes_into(dst: local mut &[u8], offset: uint (0)) !SdlError {
+        let cap = this.size.to(uint)
+        if offset > cap || dst.length > cap - offset : throw .failed("Transfer buffer read out of bounds")
+        let p = this.map(false) !>
+        if dst.length > 0 {
+            @memcpy(p.@offset(offset.to(int)), dst.data, dst.length)
+        }
+        this.unmap()
+    }
+
+    /// Copies typed elements out of a downloaded transfer buffer at `byte_offset` into `dst`.
+    + fn read_slice_into[T](dst: local mut &[T], byte_offset: uint (0)) !SdlError {
+        let elem_sz = size_of(T)
+        let cap = this.size.to(uint)
+        if byte_offset > cap : throw .failed("Transfer buffer read out of bounds")
+        let avail = cap - byte_offset
+        if elem_sz > 0 && dst.length > avail / elem_sz : throw .failed("Transfer buffer read out of bounds")
+        let byte_len = dst.length * elem_sz
+        let p = this.map(false) !>
+        if byte_len > 0 {
+            @memcpy(p.@offset(byte_offset.to(int)), dst.data, byte_len)
         }
         this.unmap()
     }
@@ -397,6 +578,8 @@
     + format: i32
     + levels: u32
 
+    + get is_valid: bool { return isset(this.handle) }
+
     + fn release() {
         let d = this.device ?? return
         let h = this.handle ?? return
@@ -410,6 +593,8 @@
     device: ?ptr
     + handle: ?ptr
 
+    + get is_valid: bool { return isset(this.handle) }
+
     + fn release() {
         let d = this.device ?? return
         let h = this.handle ?? return
@@ -422,6 +607,8 @@
 + class GpuFence {
     device: ?ptr
     + handle: ?ptr
+
+    + get is_valid: bool { return isset(this.handle) }
 
     + fn is_signaled() bool {
         let d = this.device ?? return true
@@ -442,6 +629,21 @@
     device: ?ptr
     + handle: ?ptr
 
+    + get is_valid: bool { return isset(this.handle) }
+
+    /// Acquires the swapchain texture for `window` without blocking (check `.valid` before rendering).
+    + fn acquire_swapchain_texture(window: Window) GpuSwapchainTexture !SdlError {
+        let h = this.handle ?? throw .failed("Command buffer already submitted")
+        let wh = window.handle ?? throw .failed("Window is destroyed")
+        let tex: ?ptr = null
+        let w: u32 = 0
+        let hh: u32 = 0
+        if !@unsafe(SDL_AcquireGPUSwapchainTexture(h, wh, &tex, &w, &hh)) {
+            throw .failed(get_error())
+        }
+        return GpuSwapchainTexture { texture: tex, width: w, height: hh }
+    }
+
     /// Waits for and acquires the swapchain texture for `window`.
     + fn wait_and_acquire_swapchain_texture(window: Window) GpuSwapchainTexture !SdlError {
         let h = this.handle ?? throw .failed("Command buffer already submitted")
@@ -455,10 +657,39 @@
         return GpuSwapchainTexture { texture: tex, width: w, height: hh }
     }
 
+    /// Inserts a single debug marker label into the command stream.
+    + fn insert_debug_label(text: local &[u8]) {
+        let h = this.handle ?? return
+        with_cstr_void(text, fn(ctext: ?cstring) {
+            @unsafe : SDL_InsertGPUDebugLabel(h, ctext)
+        })
+    }
+
+    /// Begins a named debug group in the command stream (pair with `pop_debug_group()`).
+    + fn push_debug_group(name: local &[u8]) {
+        let h = this.handle ?? return
+        with_cstr_void(name, fn(cname: ?cstring) {
+            @unsafe : SDL_PushGPUDebugGroup(h, cname)
+        })
+    }
+
+    /// Ends the current debug group in the command stream.
+    + fn pop_debug_group() {
+        let h = this.handle ?? return
+        @unsafe : SDL_PopGPUDebugGroup(h)
+    }
+
     /// Pushes uniform data to a vertex shader slot (0..3).
     + fn push_vertex_uniform(slot: u32, data: ptr, length: u32) {
         let h = this.handle ?? return
         @unsafe : SDL_PushGPUVertexUniformData(h, slot, data, length)
+    }
+
+    /// Safely pushes a raw byte slice to a vertex shader uniform slot (0..3).
+    + fn push_vertex_uniform_bytes(slot: u32, data: local &[u8]) {
+        let h = this.handle ?? return
+        if data.length == 0 || data.length > 0xffffffff : return
+        @unsafe : SDL_PushGPUVertexUniformData(h, slot, data.data, data.length.to(u32))
     }
 
     /// Safely pushes a typed uniform struct to a vertex shader slot (0..3).
@@ -473,6 +704,13 @@
         @unsafe : SDL_PushGPUFragmentUniformData(h, slot, data, length)
     }
 
+    /// Safely pushes a raw byte slice to a fragment shader uniform slot (0..3).
+    + fn push_fragment_uniform_bytes(slot: u32, data: local &[u8]) {
+        let h = this.handle ?? return
+        if data.length == 0 || data.length > 0xffffffff : return
+        @unsafe : SDL_PushGPUFragmentUniformData(h, slot, data.data, data.length.to(u32))
+    }
+
     /// Safely pushes a typed uniform struct to a fragment shader slot (0..3).
     + fn push_fragment_uniform_data[T](slot: u32, data: local &T) {
         let h = this.handle ?? return
@@ -483,6 +721,13 @@
     + fn push_compute_uniform(slot: u32, data: ptr, length: u32) {
         let h = this.handle ?? return
         @unsafe : SDL_PushGPUComputeUniformData(h, slot, data, length)
+    }
+
+    /// Safely pushes a raw byte slice to a compute shader uniform slot (0..3).
+    + fn push_compute_uniform_bytes(slot: u32, data: local &[u8]) {
+        let h = this.handle ?? return
+        if data.length == 0 || data.length > 0xffffffff : return
+        @unsafe : SDL_PushGPUComputeUniformData(h, slot, data.data, data.length.to(u32))
     }
 
     /// Safely pushes a typed uniform struct to a compute shader slot (0..3).
@@ -561,6 +806,8 @@
 + class GpuRenderPass {
     + handle: ?ptr
 
+    + get is_valid: bool { return isset(this.handle) }
+
     + fn bind_pipeline(pipeline: GpuGraphicsPipeline) {
         let h = this.handle ?? return
         let ph = pipeline.handle ?? return
@@ -577,6 +824,26 @@
         @unsafe : SDL_SetGPUScissor(h, &scissor)
     }
 
+    /// Sets constant blend RGBA color used by `GPU_BLENDFACTOR_CONSTANT_COLOR` blend modes.
+    + fn set_blend_constants(color: FColor) {
+        let h = this.handle ?? return
+        @unsafe : SDL_SetGPUBlendConstants(h, color)
+    }
+
+    /// Sets the stencil reference value for subsequent stencil tests.
+    + fn set_stencil_reference(reference: u8) {
+        let h = this.handle ?? return
+        @unsafe : SDL_SetGPUStencilReference(h, reference)
+    }
+
+    /// Binds a single vertex buffer at `slot` without allocating.
+    + fn bind_vertex_buffer(slot: u32, buffer: GpuBuffer, offset: u32 (0)) {
+        let h = this.handle ?? return
+        let bh = buffer.handle ?? return
+        let b: [GpuBufferBinding x 1] = { GpuBufferBinding{ buffer: bh, offset: offset } }
+        @unsafe : SDL_BindGPUVertexBuffers(h, slot, (&b[0]).@cast(*[GpuBufferBinding]), 1)
+    }
+
     + fn bind_vertex_buffers(first_slot: u32, bindings: local &[GpuBufferBinding]) {
         let h = this.handle ?? return
         if bindings.length == 0 : return
@@ -588,10 +855,31 @@
         @unsafe : SDL_BindGPUIndexBuffer(h, &binding, element_size)
     }
 
+    /// Binds an index buffer from a safe `GpuBuffer` handle.
+    + fn bind_index_buffer_from(buffer: GpuBuffer, offset: u32 (0), element_size: i32 (GPU_INDEXELEMENTSIZE_32BIT)) {
+        let h = this.handle ?? return
+        let bh = buffer.handle ?? return
+        let b = GpuBufferBinding{ buffer: bh, offset: offset }
+        @unsafe : SDL_BindGPUIndexBuffer(h, &b, element_size)
+    }
+
+    /// Binds a single texture + sampler pair to a vertex shader slot without allocating.
+    + fn bind_vertex_sampler(slot: u32, texture: GpuTexture, sampler: GpuSampler) {
+        let h = this.handle ?? return
+        let b: [GpuTextureSamplerBinding x 1] = { GpuTextureSamplerBinding{ texture: texture.handle, sampler: sampler.handle } }
+        @unsafe : SDL_BindGPUVertexSamplers(h, slot, (&b[0]).@cast(*[GpuTextureSamplerBinding]), 1)
+    }
+
     + fn bind_vertex_samplers(first_slot: u32, bindings: local &[GpuTextureSamplerBinding]) {
         let h = this.handle ?? return
         if bindings.length == 0 : return
         @unsafe : SDL_BindGPUVertexSamplers(h, first_slot, bindings.data.@cast(*[GpuTextureSamplerBinding]), bindings.length.to(u32))
+    }
+
+    + fn bind_vertex_storage_textures(first_slot: u32, textures: local &[?ptr]) {
+        let h = this.handle ?? return
+        if textures.length == 0 : return
+        @unsafe : SDL_BindGPUVertexStorageTextures(h, first_slot, textures.data.@cast(*[?ptr]), textures.length.to(u32))
     }
 
     + fn bind_vertex_storage_buffers(first_slot: u32, buffers: local &[?ptr]) {
@@ -600,10 +888,23 @@
         @unsafe : SDL_BindGPUVertexStorageBuffers(h, first_slot, buffers.data.@cast(*[?ptr]), buffers.length.to(u32))
     }
 
+    /// Binds a single texture + sampler pair to a fragment shader slot without allocating.
+    + fn bind_fragment_sampler(slot: u32, texture: GpuTexture, sampler: GpuSampler) {
+        let h = this.handle ?? return
+        let b: [GpuTextureSamplerBinding x 1] = { GpuTextureSamplerBinding{ texture: texture.handle, sampler: sampler.handle } }
+        @unsafe : SDL_BindGPUFragmentSamplers(h, slot, (&b[0]).@cast(*[GpuTextureSamplerBinding]), 1)
+    }
+
     + fn bind_fragment_samplers(first_slot: u32, bindings: local &[GpuTextureSamplerBinding]) {
         let h = this.handle ?? return
         if bindings.length == 0 : return
         @unsafe : SDL_BindGPUFragmentSamplers(h, first_slot, bindings.data.@cast(*[GpuTextureSamplerBinding]), bindings.length.to(u32))
+    }
+
+    + fn bind_fragment_storage_textures(first_slot: u32, textures: local &[?ptr]) {
+        let h = this.handle ?? return
+        if textures.length == 0 : return
+        @unsafe : SDL_BindGPUFragmentStorageTextures(h, first_slot, textures.data.@cast(*[?ptr]), textures.length.to(u32))
     }
 
     + fn bind_fragment_storage_buffers(first_slot: u32, buffers: local &[?ptr]) {
@@ -622,6 +923,20 @@
         @unsafe : SDL_DrawGPUIndexedPrimitives(h, num_indices, num_instances, first_index, vertex_offset, first_instance)
     }
 
+    /// Issues `draw_count` non-indexed draw calls sourced from `GpuIndirectDrawCommand`s in `buffer`.
+    + fn draw_indirect(buffer: GpuBuffer, offset: u32, draw_count: u32) {
+        let h = this.handle ?? return
+        let bh = buffer.handle ?? return
+        @unsafe : SDL_DrawGPUPrimitivesIndirect(h, bh, offset, draw_count)
+    }
+
+    /// Issues `draw_count` indexed draw calls sourced from `GpuIndexedIndirectDrawCommand`s in `buffer`.
+    + fn draw_indexed_indirect(buffer: GpuBuffer, offset: u32, draw_count: u32) {
+        let h = this.handle ?? return
+        let bh = buffer.handle ?? return
+        @unsafe : SDL_DrawGPUIndexedPrimitivesIndirect(h, bh, offset, draw_count)
+    }
+
     + fn end() {
         let h = this.handle ?? return
         this.handle = null
@@ -633,10 +948,19 @@
 + class GpuComputePass {
     + handle: ?ptr
 
+    + get is_valid: bool { return isset(this.handle) }
+
     + fn bind_pipeline(pipeline: GpuComputePipeline) {
         let h = this.handle ?? return
         let ph = pipeline.handle ?? return
         @unsafe : SDL_BindGPUComputePipeline(h, ph)
+    }
+
+    /// Binds a single texture + sampler pair to a compute shader slot without allocating.
+    + fn bind_sampler(slot: u32, texture: GpuTexture, sampler: GpuSampler) {
+        let h = this.handle ?? return
+        let b: [GpuTextureSamplerBinding x 1] = { GpuTextureSamplerBinding{ texture: texture.handle, sampler: sampler.handle } }
+        @unsafe : SDL_BindGPUComputeSamplers(h, slot, (&b[0]).@cast(*[GpuTextureSamplerBinding]), 1)
     }
 
     + fn bind_samplers(first_slot: u32, bindings: local &[GpuTextureSamplerBinding]) {
@@ -662,6 +986,13 @@
         @unsafe : SDL_DispatchGPUCompute(h, groupcount_x, groupcount_y, groupcount_z)
     }
 
+    /// Dispatches compute workgroups using a `GpuIndirectDispatchCommand` stored in `buffer`.
+    + fn dispatch_indirect(buffer: GpuBuffer, offset: u32) {
+        let h = this.handle ?? return
+        let bh = buffer.handle ?? return
+        @unsafe : SDL_DispatchGPUComputeIndirect(h, bh, offset)
+    }
+
     + fn end() {
         let h = this.handle ?? return
         this.handle = null
@@ -673,14 +1004,62 @@
 + class GpuCopyPass {
     + handle: ?ptr
 
+    + get is_valid: bool { return isset(this.handle) }
+
     + fn upload_to_buffer(source: GpuTransferBufferLocation, destination: GpuBufferRegion, cycle: bool (false)) {
         let h = this.handle ?? return
         @unsafe : SDL_UploadToGPUBuffer(h, &source, &destination, cycle)
     }
 
+    /// Safe typed helper uploading `size` bytes from `transfer` into `dst`.
+    + fn upload_buffer(transfer: GpuTransferBuffer, transfer_offset: u32, dst: GpuBuffer, dst_offset: u32, size: u32, cycle: bool (false)) {
+        let h = this.handle ?? return
+        let src = GpuTransferBufferLocation{ transfer_buffer: transfer.handle, offset: transfer_offset }
+        let reg = GpuBufferRegion{ buffer: dst.handle, offset: dst_offset, size: size }
+        @unsafe : SDL_UploadToGPUBuffer(h, &src, &reg, cycle)
+    }
+
     + fn upload_to_texture(source: GpuTextureTransferInfo, destination: GpuTextureRegion, cycle: bool (false)) {
         let h = this.handle ?? return
         @unsafe : SDL_UploadToGPUTexture(h, &source, &destination, cycle)
+    }
+
+    /// Safe typed helper uploading pixel data from `transfer` into a region of `dst`.
+    + fn upload_texture(
+        transfer: GpuTransferBuffer,
+        transfer_offset: u32,
+        dst: GpuTexture,
+        w: u32,
+        h_size: u32,
+        d: u32 (1),
+        x: u32 (0),
+        y: u32 (0),
+        z: u32 (0),
+        mip_level: u32 (0),
+        layer: u32 (0),
+        pixels_per_row: u32 (0),
+        rows_per_layer: u32 (0),
+        cycle: bool (false)
+    ) {
+        let h = this.handle ?? return
+        let src = GpuTextureTransferInfo{
+            transfer_buffer: transfer.handle,
+            offset: transfer_offset,
+            pixels_per_row: pixels_per_row,
+            rows_per_layer: rows_per_layer
+        }
+        let reg = GpuTextureRegion{
+            texture: dst.handle,
+            mip_level: mip_level,
+            layer: layer,
+            x: x,
+            y: y,
+            z: z,
+            w: w,
+            h: h_size,
+            d: d
+        }
+        @unsafe : SDL_UploadToGPUTexture(h, &src, &reg, cycle)
     }
 
     + fn copy_texture_to_texture(source: GpuTextureLocation, destination: GpuTextureLocation, w: u32, h_size: u32, d: u32 (1), cycle: bool (false)) {
@@ -693,14 +1072,67 @@
         @unsafe : SDL_CopyGPUBufferToBuffer(h, &source, &destination, size, cycle)
     }
 
+    /// Safe typed helper copying `size` bytes between two GPU buffers.
+    + fn copy_buffer(src: GpuBuffer, src_offset: u32, dst: GpuBuffer, dst_offset: u32, size: u32, cycle: bool (false)) {
+        let h = this.handle ?? return
+        let s = GpuBufferLocation{ buffer: src.handle, offset: src_offset }
+        let d = GpuBufferLocation{ buffer: dst.handle, offset: dst_offset }
+        @unsafe : SDL_CopyGPUBufferToBuffer(h, &s, &d, size, cycle)
+    }
+
     + fn download_from_texture(source: GpuTextureRegion, destination: GpuTextureTransferInfo) {
         let h = this.handle ?? return
         @unsafe : SDL_DownloadFromGPUTexture(h, &source, &destination)
     }
 
+    /// Safe typed helper downloading a region of `src` into a `GPU_TRANSFERBUFFERUSAGE_DOWNLOAD` transfer buffer.
+    + fn download_texture(
+        src: GpuTexture,
+        transfer: GpuTransferBuffer,
+        transfer_offset: u32,
+        w: u32,
+        h_size: u32,
+        d: u32 (1),
+        x: u32 (0),
+        y: u32 (0),
+        z: u32 (0),
+        mip_level: u32 (0),
+        layer: u32 (0),
+        pixels_per_row: u32 (0),
+        rows_per_layer: u32 (0)
+    ) {
+        let h = this.handle ?? return
+        let reg = GpuTextureRegion{
+            texture: src.handle,
+            mip_level: mip_level,
+            layer: layer,
+            x: x,
+            y: y,
+            z: z,
+            w: w,
+            h: h_size,
+            d: d
+        }
+        let dst = GpuTextureTransferInfo{
+            transfer_buffer: transfer.handle,
+            offset: transfer_offset,
+            pixels_per_row: pixels_per_row,
+            rows_per_layer: rows_per_layer
+        }
+        @unsafe : SDL_DownloadFromGPUTexture(h, &reg, &dst)
+    }
+
     + fn download_from_buffer(source: GpuBufferRegion, destination: GpuTransferBufferLocation) {
         let h = this.handle ?? return
         @unsafe : SDL_DownloadFromGPUBuffer(h, &source, &destination)
+    }
+
+    /// Safe typed helper downloading `size` bytes from `src` into a `GPU_TRANSFERBUFFERUSAGE_DOWNLOAD` transfer buffer.
+    + fn download_buffer(src: GpuBuffer, src_offset: u32, size: u32, transfer: GpuTransferBuffer, transfer_offset: u32) {
+        let h = this.handle ?? return
+        let reg = GpuBufferRegion{ buffer: src.handle, offset: src_offset, size: size }
+        let dst = GpuTransferBufferLocation{ transfer_buffer: transfer.handle, offset: transfer_offset }
+        @unsafe : SDL_DownloadFromGPUBuffer(h, &reg, &dst)
     }
 
     + fn end() {

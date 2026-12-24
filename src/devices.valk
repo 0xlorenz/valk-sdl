@@ -1,0 +1,365 @@
+// Safe SDL3 wrappers for Joystick, Haptic (force feedback), and Sensor devices.
+
+// Joysticks
+
+/// Returns the instance IDs of all currently connected joysticks. Requires `INIT_JOYSTICK`.
++ fn get_joysticks() Array[u32] {
+    let out = Array[u32]{}
+    let count: i32 = 0
+    let ids = SDL_GetJoysticks(&count)
+    if !isset(ids) : return out
+    let i: i32 = 0
+    while i < count {
+        @unsafe : out.append(ids[i.to(uint)])
+        i++
+    }
+    @unsafe : SDL_free(ids.@cast(?ptr))
+    return out
+}
+
+/// Returns the name of joystick `instance_id` without opening it, or `""`.
++ fn get_joystick_name_for_id(instance_id: u32) String {
+    let p = SDL_GetJoystickNameForID(instance_id)
+    if isset(p) : return p.to_string()
+    return ""
+}
+
+/// Manually updates the state of all open joysticks (called automatically by event pumping).
++ fn update_joysticks() {
+    SDL_UpdateJoysticks()
+}
+
+/// An opened SDL3 raw joystick (`SDL_Joystick`). Call `close()` when done.
++ class Joystick {
+    handle: ?ptr (null)
+    owned: bool (true)
+
+    /// Opens the joystick identified by `instance_id`.
+    + static fn open(instance_id: u32) Joystick !SdlError {
+        let h = SDL_OpenJoystick(instance_id)
+        if !isset(h) : throw .failed(get_error())
+        return Joystick{ handle: h, owned: true }
+    }
+
+    /// Returns the raw `SDL_Joystick*` pointer, or `null` if closed.
+    + fn raw_handle() ?ptr { return this.handle }
+    /// Returns `true` if this joystick handle is valid.
+    + get is_valid: bool { return isset(this.handle) }
+
+    /// Returns the joystick's human-readable name, or `""`.
+    + fn name() String {
+        let h = this.handle ?? return ""
+        let p = { @unsafe : <- SDL_GetJoystickName(h) }
+        if isset(p) : return p.to_string()
+        return ""
+    }
+
+    /// Returns the joystick's instance ID, or `0` if closed.
+    + fn id() u32 {
+        let h = this.handle ?? return 0
+        @unsafe : return SDL_GetJoystickID(h)
+    }
+
+    /// Returns `true` if the joystick is still connected.
+    + fn connected() bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_JoystickConnected(h)
+    }
+
+    /// Returns the number of analog axes on this joystick.
+    + fn num_axes() i32 {
+        let h = this.handle ?? return 0
+        @unsafe : return SDL_GetNumJoystickAxes(h)
+    }
+
+    /// Returns the number of trackballs on this joystick.
+    + fn num_balls() i32 {
+        let h = this.handle ?? return 0
+        @unsafe : return SDL_GetNumJoystickBalls(h)
+    }
+
+    /// Returns the number of POV hats on this joystick.
+    + fn num_hats() i32 {
+        let h = this.handle ?? return 0
+        @unsafe : return SDL_GetNumJoystickHats(h)
+    }
+
+    /// Returns the number of buttons on this joystick.
+    + fn num_buttons() i32 {
+        let h = this.handle ?? return 0
+        @unsafe : return SDL_GetNumJoystickButtons(h)
+    }
+
+    /// Returns the current value of `axis` in `[-32768, 32767]`.
+    + fn get_axis(axis: i32) i16 {
+        let h = this.handle ?? return 0
+        @unsafe : return SDL_GetJoystickAxis(h, axis)
+    }
+
+    /// Returns `true` if `button` is currently pressed.
+    + fn get_button(button: i32) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_GetJoystickButton(h, button)
+    }
+
+    /// Returns the `HAT_*` bitmask for POV `hat`.
+    + fn get_hat(hat: i32) u8 {
+        let h = this.handle ?? return HAT_CENTERED
+        @unsafe : return SDL_GetJoystickHat(h, hat)
+    }
+
+    /// Starts a rumble effect on the joystick motors for `duration_ms` milliseconds.
+    + fn rumble(low_frequency: u16, high_frequency: u16, duration_ms: u32) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_RumbleJoystick(h, low_frequency, high_frequency, duration_ms)
+    }
+
+    /// Starts a rumble effect on the joystick's left/right triggers for `duration_ms` milliseconds.
+    + fn rumble_triggers(left: u16, right: u16, duration_ms: u32) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_RumbleJoystickTriggers(h, left, right, duration_ms)
+    }
+
+    /// Sets the RGB LED color on the joystick, if supported.
+    + fn set_led(r: u8, g: u8, b: u8) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetJoystickLED(h, r, g, b)
+    }
+
+    /// Returns `(power_state, battery_percent)` for this joystick (`percent` is `-1` if unknown).
+    + fn power_info() (PowerState, i32) {
+        let h = this.handle ?? return (.unknown, -1)
+        let pct: i32 = -1
+        let raw = { @unsafe : <- SDL_GetJoystickPowerInfo(h, &pct) }
+        return (power_state_from_i32(raw), pct)
+    }
+
+    /// Closes the joystick if owned. Safe to call multiple times.
+    + fn close() {
+        let h = this.handle
+        if isset(h) {
+            if this.owned {
+                @unsafe : SDL_CloseJoystick(h)
+            }
+            this.handle = null
+        }
+    }
+
+    /// Alias for `close()`.
+    + fn destroy() {
+        this.close()
+    }
+}
+
+// Haptics (Force Feedback)
+
+/// Returns the instance IDs of all available haptic devices. Requires `INIT_HAPTIC`.
++ fn get_haptics() Array[u32] {
+    let out = Array[u32]{}
+    let count: i32 = 0
+    let ids = SDL_GetHaptics(&count)
+    if !isset(ids) : return out
+    let i: i32 = 0
+    while i < count {
+        @unsafe : out.append(ids[i.to(uint)])
+        i++
+    }
+    @unsafe : SDL_free(ids.@cast(?ptr))
+    return out
+}
+
+/// Returns the human-readable name of haptic device `instance_id`, or `""`.
++ fn get_haptic_name_for_id(instance_id: u32) String {
+    let p = SDL_GetHapticNameForID(instance_id)
+    if isset(p) : return p.to_string()
+    return ""
+}
+
+/// An opened SDL3 haptic / force-feedback device (`SDL_Haptic`). Call `close()` when done.
++ class Haptic {
+    handle: ?ptr (null)
+
+    /// Opens the haptic device identified by `instance_id`.
+    + static fn open(instance_id: u32) Haptic !SdlError {
+        let h = SDL_OpenHaptic(instance_id)
+        if !isset(h) : throw .failed(get_error())
+        return Haptic{ handle: h }
+    }
+
+    /// Opens the haptic device attached to an opened `Joystick`.
+    + static fn open_from_joystick(joystick: Joystick) Haptic !SdlError {
+        let jh = joystick.raw_handle() ?? throw .failed("joystick is closed")
+        let h = { @unsafe : <- SDL_OpenHapticFromJoystick(jh) }
+        if !isset(h) : throw .failed(get_error())
+        return Haptic{ handle: h }
+    }
+
+    /// Opens a haptic device from the system mouse, if supported.
+    + static fn open_from_mouse() Haptic !SdlError {
+        let h = SDL_OpenHapticFromMouse()
+        if !isset(h) : throw .failed(get_error())
+        return Haptic{ handle: h }
+    }
+
+    /// Returns the raw `SDL_Haptic*` pointer, or `null` if closed.
+    + fn raw_handle() ?ptr { return this.handle }
+    /// Returns `true` if this haptic handle is open.
+    + get is_valid: bool { return isset(this.handle) }
+
+    /// Returns the haptic device's name, or `""`.
+    + fn name() String {
+        let h = this.handle ?? return ""
+        let p = { @unsafe : <- SDL_GetHapticName(h) }
+        if isset(p) : return p.to_string()
+        return ""
+    }
+
+    /// Returns `true` if simple rumble playback is supported on this device.
+    + fn rumble_supported() bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_HapticRumbleSupported(h)
+    }
+
+    /// Initializes the device for simple rumble playback.
+    + fn rumble_init() bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_InitHapticRumble(h)
+    }
+
+    /// Plays simple rumble at `strength` in `[0.0, 1.0]` for `duration_ms` milliseconds.
+    + fn rumble_play(strength: f32, duration_ms: u32) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_PlayHapticRumble(h, strength, duration_ms)
+    }
+
+    /// Stops any active simple rumble playback.
+    + fn rumble_stop() bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_StopHapticRumble(h)
+    }
+
+    /// Sets the global gain of the haptic device (`0..100`).
+    + fn set_gain(gain: i32) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetHapticGain(h, gain)
+    }
+
+    /// Sets the global autocenter spring strength (`0..100`, `0` disables).
+    + fn set_autocenter(autocenter: i32) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetHapticAutocenter(h, autocenter)
+    }
+
+    /// Stops all currently playing effects on this device.
+    + fn stop_effects() bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_StopHapticEffects(h)
+    }
+
+    /// Closes the haptic device. Safe to call multiple times.
+    + fn close() {
+        let h = this.handle
+        if isset(h) {
+            @unsafe : SDL_CloseHaptic(h)
+            this.handle = null
+        }
+    }
+
+    /// Alias for `close()`.
+    + fn destroy() {
+        this.close()
+    }
+}
+
+// Sensors (Accelerometer / Gyroscope)
+
+/// Returns the instance IDs of all available sensors. Requires `INIT_SENSOR`.
++ fn get_sensors() Array[u32] {
+    let out = Array[u32]{}
+    let count: i32 = 0
+    let ids = SDL_GetSensors(&count)
+    if !isset(ids) : return out
+    let i: i32 = 0
+    while i < count {
+        @unsafe : out.append(ids[i.to(uint)])
+        i++
+    }
+    @unsafe : SDL_free(ids.@cast(?ptr))
+    return out
+}
+
+/// Returns the human-readable name of sensor `instance_id`, or `""`.
++ fn get_sensor_name_for_id(instance_id: u32) String {
+    let p = SDL_GetSensorNameForID(instance_id)
+    if isset(p) : return p.to_string()
+    return ""
+}
+
+/// Returns the `SensorType` of sensor `instance_id`.
++ fn get_sensor_type_for_id(instance_id: u32) SensorType {
+    return sensor_type_from_i32(SDL_GetSensorTypeForID(instance_id))
+}
+
+/// Manually updates the state of all open sensors.
++ fn update_sensors() {
+    SDL_UpdateSensors()
+}
+
+/// An opened SDL3 hardware sensor (`SDL_Sensor`), e.g. accelerometer or gyroscope. Call `close()` when done.
++ class Sensor {
+    handle: ?ptr (null)
+
+    /// Opens the sensor identified by `instance_id`.
+    + static fn open(instance_id: u32) Sensor !SdlError {
+        let h = SDL_OpenSensor(instance_id)
+        if !isset(h) : throw .failed(get_error())
+        return Sensor{ handle: h }
+    }
+
+    /// Returns the raw `SDL_Sensor*` pointer, or `null` if closed.
+    + fn raw_handle() ?ptr { return this.handle }
+    /// Returns `true` if this sensor handle is open.
+    + get is_valid: bool { return isset(this.handle) }
+
+    /// Returns the sensor's human-readable name, or `""`.
+    + fn name() String {
+        let h = this.handle ?? return ""
+        let p = { @unsafe : <- SDL_GetSensorName(h) }
+        if isset(p) : return p.to_string()
+        return ""
+    }
+
+    /// Returns the sensor's instance ID, or `0` if closed.
+    + fn id() u32 {
+        let h = this.handle ?? return 0
+        @unsafe : return SDL_GetSensorID(h)
+    }
+
+    /// Returns the physical `SensorType`.
+    + fn type() SensorType {
+        let h = this.handle ?? return .invalid
+        @unsafe : return sensor_type_from_i32(SDL_GetSensorType(h))
+    }
+
+    /// Reads the latest sensor values directly into `out` (typically 3 floats for accel/gyro) without allocating.
+    + fn get_data(out: local mut &[f32]) bool {
+        let h = this.handle ?? return false
+        if out.length == 0 : return true
+        if out.length > 0x7fffffff : return false
+        @unsafe : return SDL_GetSensorData(h, out.data, out.length.to(i32))
+    }
+
+    /// Closes the sensor. Safe to call multiple times.
+    + fn close() {
+        let h = this.handle
+        if isset(h) {
+            @unsafe : SDL_CloseSensor(h)
+            this.handle = null
+        }
+    }
+
+    /// Alias for `close()`.
+    + fn destroy() {
+        this.close()
+    }
+}

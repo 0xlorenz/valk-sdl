@@ -7,9 +7,45 @@
     return ""
 }
 
+/// Clears any previous error message on the current thread.
++ fn clear_error() bool {
+    return SDL_ClearError()
+}
+
 /// Returns the linked SDL3 version number encoded as `major * 1_000_000 + minor * 1_000 + patch`.
 + fn get_version() i32 {
     return SDL_GetVersion()
+}
+
+/// Returns the VCS revision string of the linked SDL3 build.
++ fn get_revision() String {
+    let p = SDL_GetRevision()
+    if isset(p) : return p.to_string()
+    return ""
+}
+
+/// Sets application metadata (name, version, reverse-DNS identifier) used by OS integration.
++ fn set_app_metadata(name: local &[u8], version: ?local &[u8] (null), identifier: ?local &[u8] (null)) bool {
+    return with_cstr(name, fn(cname: ?cstring) bool {
+        if isset(version) && isset(identifier) {
+            return with_cstr(version, fn(cver: ?cstring) bool {
+                return with_cstr(identifier, fn(cid: ?cstring) bool {
+                    return SDL_SetAppMetadata(cname, cver, cid)
+                })
+            })
+        }
+        if isset(version) {
+            return with_cstr(version, fn(cver: ?cstring) bool {
+                return SDL_SetAppMetadata(cname, cver, null)
+            })
+        }
+        if isset(identifier) {
+            return with_cstr(identifier, fn(cid: ?cstring) bool {
+                return SDL_SetAppMetadata(cname, null, cid)
+            })
+        }
+        return SDL_SetAppMetadata(cname, null, null)
+    })
 }
 
 /// Initializes the specified SDL3 subsystems (e.g. `INIT_VIDEO | INIT_AUDIO`).
@@ -29,6 +65,11 @@
     SDL_QuitSubSystem(flags)
 }
 
+/// Returns a bitmask of the specified subsystems (or all subsystems if `flags == 0`) that are initialized.
++ fn was_init(flags: u32 (0)) u32 {
+    return SDL_WasInit(flags)
+}
+
 /// Shuts down all initialized SDL3 subsystems. Call once before exiting.
 + fn quit() {
     SDL_Quit()
@@ -39,11 +80,39 @@
     @unsafe : return SDL_SetHint(name.data_cstring, value.data_cstring)
 }
 
+/// Sets an SDL3 configuration hint with an explicit priority (`HintPriority.default_`, `.normal`, `.override_`).
++ fn set_hint_with_priority(name: local &[u8], value: local &[u8], priority: HintPriority) bool {
+    return with_cstr(name, fn(cname: ?cstring) bool {
+        return with_cstr(value, fn(cval: ?cstring) bool {
+            return SDL_SetHintWithPriority(cname, cval, priority.to(i32))
+        })
+    })
+}
+
+/// Resets an SDL3 hint back to its default value.
++ fn reset_hint(name: local &[u8]) bool {
+    return with_cstr(name, fn(cname: ?cstring) bool {
+        return SDL_ResetHint(cname)
+    })
+}
+
+/// Resets all SDL3 hints back to their default values.
++ fn reset_hints() {
+    SDL_ResetHints()
+}
+
 /// Returns the current value of an SDL3 hint, or `null` if unset.
 + fn get_hint(name: String) ?String {
     let p = { @unsafe : <- SDL_GetHint(name.data_cstring) }
     if isset(p) : return p.to_string()
     return null
+}
+
+/// Returns the boolean value of an SDL3 hint, or `default_value` if unset.
++ fn get_hint_boolean(name: local &[u8], default_value: bool (false)) bool {
+    return with_cstr(name, fn(cname: ?cstring) bool {
+        return SDL_GetHintBoolean(cname, default_value)
+    })
 }
 
 /// Returns milliseconds elapsed since SDL library initialization.
@@ -54,10 +123,57 @@
 + fn delay(ms: u32) { SDL_Delay(ms) }
 /// Sleeps the current thread for at least `ns` nanoseconds.
 + fn delay_ns(ns: u64) { SDL_DelayNS(ns) }
+/// Sleeps the current thread with high precision for at least `ns` nanoseconds.
++ fn delay_precise(ns: u64) { SDL_DelayPrecise(ns) }
 /// Returns the current value of the platform's high-resolution performance counter.
 + fn get_performance_counter() u64 { return SDL_GetPerformanceCounter() }
 /// Returns the tick frequency (counts per second) of `get_performance_counter()`.
 + fn get_performance_frequency() u64 { return SDL_GetPerformanceFrequency() }
+
+// Video drivers & Screen saver
+
+/// Returns the number of built-in video drivers.
++ fn get_num_video_drivers() i32 { return SDL_GetNumVideoDrivers() }
+
+/// Returns the name of the video driver at `index`, or `""` if out of range.
++ fn get_video_driver(index: i32) String {
+    let p = SDL_GetVideoDriver(index)
+    if isset(p) : return p.to_string()
+    return ""
+}
+
+/// Returns the name of the currently initialized video driver, or `""` if not initialized.
++ fn get_current_video_driver() String {
+    let p = SDL_GetCurrentVideoDriver()
+    if isset(p) : return p.to_string()
+    return ""
+}
+
+/// Returns `true` if the OS screensaver is currently allowed to activate.
++ fn screen_saver_enabled() bool { return SDL_ScreenSaverEnabled() }
+/// Allows the OS screensaver to activate while the application is idle.
++ fn enable_screen_saver() bool { return SDL_EnableScreenSaver() }
+/// Prevents the OS screensaver from activating (e.g. during gameplay or video playback).
++ fn disable_screen_saver() bool { return SDL_DisableScreenSaver() }
+
+/// Composes a custom `SDL_BlendMode` from separate color and alpha factors and operations.
++ fn compose_custom_blend_mode(
+    src_color: BlendFactor,
+    dst_color: BlendFactor,
+    color_op: BlendOperation,
+    src_alpha: BlendFactor,
+    dst_alpha: BlendFactor,
+    alpha_op: BlendOperation
+) u32 {
+    return SDL_ComposeCustomBlendMode(
+        src_color.to(i32),
+        dst_color.to(i32),
+        color_op.to(i32),
+        src_alpha.to(i32),
+        dst_alpha.to(i32),
+        alpha_op.to(i32)
+    )
+}
 
 // Render drivers
 
@@ -143,6 +259,89 @@
     return SDL_RegisterEvents(num)
 }
 
+/// Checks whether at least one event of `event_type` is currently in the event queue.
++ fn has_event(event_type: u32) bool {
+    return SDL_HasEvent(event_type)
+}
+
+/// Checks whether any event in `[min_type, max_type]` is currently in the event queue.
++ fn has_events(min_type: u32, max_type: u32) bool {
+    return SDL_HasEvents(min_type, max_type)
+}
+
+/// Removes all queued events of `event_type`.
++ fn flush_event(event_type: u32) {
+    SDL_FlushEvent(event_type)
+}
+
+/// Removes all queued events in `[min_type, max_type]`.
++ fn flush_events(min_type: u32, max_type: u32) {
+    SDL_FlushEvents(min_type, max_type)
+}
+
+/// Enables or disables reporting of `event_type` into the event queue.
++ fn set_event_enabled(event_type: u32, enabled: bool) {
+    SDL_SetEventEnabled(event_type, enabled)
+}
+
+/// Returns `true` if `event_type` is currently enabled.
++ fn event_enabled(event_type: u32) bool {
+    return SDL_EventEnabled(event_type)
+}
+
+/// Adds, peeks, or removes up to `events.length` events matching `[min_type, max_type]` without allocating.
+///
+/// Returns the number of events processed, or `-1` on error.
++ fn peep_events(events: local mut &[Event], action: EventAction, min_type: u32 (0), max_type: u32 (0xffffffff)) i32 {
+    if events.length == 0 : return 0
+    let cap: i32 = events.length > 0x7fffffff ? 0x7fffffff : events.length.to(i32)
+    return SDL_PeepEvents(events.data, cap, action.to(i32), min_type, max_type)
+}
+
+/// Returns `true` if a mouse device is connected.
++ fn has_mouse() bool { return SDL_HasMouse() }
+/// Returns `true` if a keyboard device is connected.
++ fn has_keyboard() bool { return SDL_HasKeyboard() }
+/// Returns `true` if the platform supports an on-screen virtual keyboard.
++ fn has_screen_keyboard_support() bool { return SDL_HasScreenKeyboardSupport() }
+
+/// Returns a non-owning handle to the window that currently has keyboard focus, or `null`.
++ fn get_keyboard_focus() ?Window {
+    let h = SDL_GetKeyboardFocus()
+    if !isset(h) : return null
+    return Window{ handle: h, owned: false }
+}
+
+/// Returns a non-owning handle to the window that currently has mouse focus, or `null`.
++ fn get_mouse_focus() ?Window {
+    let h = SDL_GetMouseFocus()
+    if !isset(h) : return null
+    return Window{ handle: h, owned: false }
+}
+
+/// Returns a non-owning handle to the window that currently has input grabbed, or `null`.
++ fn get_grabbed_window() ?Window {
+    let h = SDL_GetGrabbedWindow()
+    if !isset(h) : return null
+    return Window{ handle: h, owned: false }
+}
+
+/// Returns non-owning handles to all currently valid SDL windows.
++ fn get_windows() Array[Window] {
+    let out = Array[Window]{}
+    let count: i32 = 0
+    let list = SDL_GetWindows(&count)
+    if !isset(list) : return out
+    let i: i32 = 0
+    while i < count {
+        let wp = { @unsafe : <- list[i.to(uint)] }
+        if isset(wp) : out.append(Window{ handle: wp, owned: false })
+        i++
+    }
+    @unsafe : SDL_free(list.@cast(?ptr))
+    return out
+}
+
 /// Returns `(button_mask, x, y)` for the mouse position relative to the focused window in logical coordinates.
 + fn get_mouse_state() (u32, f32, f32) {
     let x: f32 = 0
@@ -172,6 +371,11 @@
     return SDL_GetModState()
 }
 
+/// Overrides the current keyboard modifier bitmask (`KMOD_*`).
++ fn set_mod_state(modstate: u16) {
+    SDL_SetModState(modstate)
+}
+
 /// Returns a zero-copy slice of SDL's internal keyboard state indexed by `SCANCODE_*`.
 ///
 /// Updated by `pump_events()` / `poll_event()`. Valid for the lifetime of the SDL video session.
@@ -197,6 +401,39 @@
     return ""
 }
 
+/// Looks up the `SDLK_*` keycode for a human-readable key name, or `SDLK_UNKNOWN`.
++ fn get_key_from_name(name: local &[u8]) u32 {
+    return with_cstr(name, fn(cname: ?cstring) u32 {
+        return SDL_GetKeyFromName(cname)
+    })
+}
+
+/// Maps a physical `SCANCODE_*` and modifier mask to its layout-dependent `SDLK_*` keycode.
++ fn get_key_from_scancode(scancode: u32, modstate: u16 (0), key_event: bool (false)) u32 {
+    return SDL_GetKeyFromScancode(scancode, modstate, key_event)
+}
+
+/// Maps a layout-dependent `SDLK_*` keycode back to `(scancode, required_modstate)`.
++ fn get_scancode_from_key(key: u32) (u32, u16) {
+    let mod: u16 = 0
+    let sc = SDL_GetScancodeFromKey(key, &mod)
+    return (sc, mod)
+}
+
+/// Returns the human-readable name for a physical `SCANCODE_*`, or `""` if unknown.
++ fn get_scancode_name(scancode: u32) String {
+    let p = SDL_GetScancodeName(scancode)
+    if isset(p) : return p.to_string()
+    return ""
+}
+
+/// Looks up the `SCANCODE_*` value for a human-readable scancode name, or `SCANCODE_UNKNOWN`.
++ fn get_scancode_from_name(name: local &[u8]) u32 {
+    return with_cstr(name, fn(cname: ?cstring) u32 {
+        return SDL_GetScancodeFromName(cname)
+    })
+}
+
 /// Shows the OS mouse cursor.
 + fn show_cursor() bool { return SDL_ShowCursor() }
 /// Hides the OS mouse cursor.
@@ -208,6 +445,16 @@
 + fn warp_mouse_in_window(window: ?Window, x: f32, y: f32) {
     let wp: ?ptr = isset(window) ? window.raw_handle() : null
     @unsafe : SDL_WarpMouseInWindow(wp, x, y)
+}
+
+/// Warps the mouse cursor to `(x, y)` in global desktop coordinates.
++ fn warp_mouse_global(x: f32, y: f32) bool {
+    return SDL_WarpMouseGlobal(x, y)
+}
+
+/// Captures or releases mouse input outside of the application windows (useful for drag operations).
++ fn capture_mouse(enabled: bool) bool {
+    return SDL_CaptureMouse(enabled)
 }
 
 // Window hit-test callback registry (keyed by monotonically increasing ID)
@@ -237,6 +484,22 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
         let h = { @unsafe : <- SDL_CreateWindow(title.data_cstring, width, height, flags) }
         if !isset(h) : throw .failed(get_error())
         return Window{ handle: h, owned: true }
+    }
+
+    /// Creates a new window configured with an SDL3 `Properties` group.
+    + static fn create_with_properties(props: Properties) Window !SdlError {
+        if !props.is_valid : throw .failed("properties handle is invalid")
+        let h = SDL_CreateWindowWithProperties(props.id())
+        if !isset(h) : throw .failed(get_error())
+        return Window{ handle: h, owned: true }
+    }
+
+    /// Creates a tooltip or popup menu child window positioned relative to `this`.
+    + fn create_popup(offset_x: i32, offset_y: i32, width: i32, height: i32, flags: u64 (WINDOW_POPUP_MENU)) Window !SdlError {
+        let h = this.handle ?? throw .failed("parent window is destroyed")
+        let child = { @unsafe : <- SDL_CreatePopupWindow(h, offset_x, offset_y, width, height, flags) }
+        if !isset(child) : throw .failed(get_error())
+        return Window{ handle: child, owned: true }
     }
 
     /// Creates a window and its attached 2D `Renderer` in a single SDL3 call.
@@ -398,10 +661,62 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
         @unsafe : return SDL_SetWindowMinimumSize(h, min_w, min_h)
     }
 
+    /// Returns `(min_w, min_h)` configured for this window.
+    + fn minimum_size() (i32, i32) {
+        let h = this.handle ?? return (0, 0)
+        let mw: i32 = 0
+        let mh: i32 = 0
+        @unsafe : SDL_GetWindowMinimumSize(h, &mw, &mh)
+        return (mw, mh)
+    }
+
     /// Sets the maximum client size in logical coordinates.
     + fn set_maximum_size(max_w: i32, max_h: i32) bool {
         let h = this.handle ?? return false
         @unsafe : return SDL_SetWindowMaximumSize(h, max_w, max_h)
+    }
+
+    /// Returns `(max_w, max_h)` configured for this window.
+    + fn maximum_size() (i32, i32) {
+        let h = this.handle ?? return (0, 0)
+        let mw: i32 = 0
+        let mh: i32 = 0
+        @unsafe : SDL_GetWindowMaximumSize(h, &mw, &mh)
+        return (mw, mh)
+    }
+
+    /// Constrains the window's client aspect ratio to `[min_aspect, max_aspect]` (`0.0` removes constraint).
+    + fn set_aspect_ratio(min_aspect: f32, max_aspect: f32) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetWindowAspectRatio(h, min_aspect, max_aspect)
+    }
+
+    /// Returns `(min_aspect, max_aspect)` configured for this window.
+    + fn aspect_ratio() (f32, f32) {
+        let h = this.handle ?? return (0, 0)
+        let lo: f32 = 0
+        let hi: f32 = 0
+        @unsafe : SDL_GetWindowAspectRatio(h, &lo, &hi)
+        return (lo, hi)
+    }
+
+    /// Returns `(top, left, bottom, right)` decoration border sizes in logical coordinates, or `null` if unavailable.
+    + fn borders_size() ?(i32, i32, i32, i32) {
+        let h = this.handle ?? return null
+        let top: i32 = 0
+        let left: i32 = 0
+        let bottom: i32 = 0
+        let right: i32 = 0
+        @unsafe : if SDL_GetWindowBordersSize(h, &top, &left, &bottom, &right) : return (top, left, bottom, right)
+        return null
+    }
+
+    /// Returns the window's safe area rectangle (unobstructed by notches/system bars), or `null` on error.
+    + fn safe_area() ?Rect {
+        let h = this.handle ?? return null
+        let r = Rect{}
+        @unsafe : if SDL_GetWindowSafeArea(h, &r) : return r
+        return null
     }
 
     /// Returns the window's `WINDOW_*` flags bitmask.
@@ -414,6 +729,16 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
     + fn is_maximized() bool { return (this.flags() & WINDOW_MAXIMIZED) != 0 }
     /// Returns `true` if the window is currently minimized.
     + fn is_minimized() bool { return (this.flags() & WINDOW_MINIMIZED) != 0 }
+    /// Returns `true` if the window is currently in fullscreen mode.
+    + fn is_fullscreen() bool { return (this.flags() & WINDOW_FULLSCREEN) != 0 }
+    /// Returns `true` if the window is currently hidden.
+    + fn is_hidden() bool { return (this.flags() & WINDOW_HIDDEN) != 0 }
+    /// Returns `true` if the window currently has keyboard input focus.
+    + fn has_input_focus() bool { return (this.flags() & WINDOW_INPUT_FOCUS) != 0 }
+    /// Returns `true` if the window currently has mouse focus.
+    + fn has_mouse_focus() bool { return (this.flags() & WINDOW_MOUSE_FOCUS) != 0 }
+    /// Returns `true` if the window is currently occluded.
+    + fn is_occluded() bool { return (this.flags() & WINDOW_OCCLUDED) != 0 }
 
     /// Returns the content display scale factor (e.g. `2.0` on a 200% HiDPI display).
     + fn display_scale() f32 {
@@ -439,6 +764,24 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
         @unsafe : return SDL_SetWindowFullscreen(h, fullscreen)
     }
 
+    /// Sets the exclusive fullscreen `DisplayMode` (pass `null` for borderless fullscreen desktop).
+    + fn set_fullscreen_mode(mode: ?DisplayMode) bool {
+        let h = this.handle ?? return false
+        if isset(mode) {
+            let m: DisplayMode = mode
+            @unsafe : return SDL_SetWindowFullscreenMode(h, &m)
+        }
+        @unsafe : return SDL_SetWindowFullscreenMode(h, null)
+    }
+
+    /// Returns the active exclusive fullscreen `DisplayMode`, or `null` for borderless desktop fullscreen.
+    + fn fullscreen_mode() ?DisplayMode {
+        let h = this.handle ?? return null
+        let p = { @unsafe : <- SDL_GetWindowFullscreenMode(h) }
+        if !isset(p) : return null
+        @unsafe : return p[0]
+    }
+
     /// Enables or disables user resizing of the window.
     + fn set_resizable(resizable: bool) bool {
         let h = this.handle ?? return false
@@ -451,6 +794,12 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
         @unsafe : return SDL_SetWindowOpacity(h, opacity)
     }
 
+    /// Returns the current window opacity in `[0.0, 1.0]`, or `-1.0` on error.
+    + fn opacity() f32 {
+        let h = this.handle ?? return -1.0
+        @unsafe : return SDL_GetWindowOpacity(h)
+    }
+
     /// Sets whether the window stays above normal windows.
     + fn set_always_on_top(on_top: bool) bool {
         let h = this.handle ?? return false
@@ -461,6 +810,33 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
     + fn set_bordered(bordered: bool) bool {
         let h = this.handle ?? return false
         @unsafe : return SDL_SetWindowBordered(h, bordered)
+    }
+
+    /// Sets whether this window can receive input focus.
+    + fn set_focusable(focusable: bool) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetWindowFocusable(h, focusable)
+    }
+
+    /// Sets whether this window is modal relative to its parent.
+    + fn set_modal(modal: bool) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetWindowModal(h, modal)
+    }
+
+    /// Sets or clears (`null`) the parent window of this window.
+    + fn set_parent(parent: ?Window) bool {
+        let h = this.handle ?? return false
+        let ph: ?ptr = isset(parent) ? parent.raw_handle() : null
+        @unsafe : return SDL_SetWindowParent(h, ph)
+    }
+
+    /// Returns a non-owning handle to this window's parent, or `null` if top-level.
+    + fn parent() ?Window {
+        let h = this.handle ?? return null
+        let ph = { @unsafe : <- SDL_GetWindowParent(h) }
+        if !isset(ph) : return null
+        return Window{ handle: ph, owned: false }
     }
 
     /// Enables or disables relative mouse mode (cursor hidden, infinite relative motion deltas).
@@ -481,10 +857,64 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
         @unsafe : return SDL_SetWindowMouseGrab(h, grabbed)
     }
 
+    /// Returns `true` if the mouse is grabbed by this window.
+    + fn mouse_grab() bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_GetWindowMouseGrab(h)
+    }
+
+    /// Confines the mouse cursor to a sub-rectangle within this window, or clears (`null`).
+    + fn set_mouse_rect(rect: ?Rect) bool {
+        let h = this.handle ?? return false
+        if isset(rect) {
+            let r: Rect = rect
+            @unsafe : return SDL_SetWindowMouseRect(h, &r)
+        }
+        @unsafe : return SDL_SetWindowMouseRect(h, null)
+    }
+
+    /// Returns the mouse confinement rectangle for this window, or `null` if unconstrained.
+    + fn mouse_rect() ?Rect {
+        let h = this.handle ?? return null
+        let p = { @unsafe : <- SDL_GetWindowMouseRect(h) }
+        if !isset(p) : return null
+        @unsafe : return p[0]
+    }
+
     /// Grabs or releases exclusive keyboard focus (including system shortcuts where supported).
     + fn set_keyboard_grab(grabbed: bool) bool {
         let h = this.handle ?? return false
         @unsafe : return SDL_SetWindowKeyboardGrab(h, grabbed)
+    }
+
+    /// Returns `true` if the keyboard is grabbed by this window.
+    + fn keyboard_grab() bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_GetWindowKeyboardGrab(h)
+    }
+
+    /// Sets the taskbar/dock progress indicator state for this window.
+    + fn set_progress_state(state: ProgressState) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetWindowProgressState(h, state.to(i32))
+    }
+
+    /// Returns the current taskbar/dock progress indicator state.
+    + fn progress_state() ProgressState {
+        let h = this.handle ?? return .invalid
+        @unsafe : return progress_state_from_i32(SDL_GetWindowProgressState(h))
+    }
+
+    /// Sets the taskbar/dock progress value in `[0.0, 1.0]`.
+    + fn set_progress_value(value: f32) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetWindowProgressValue(h, value)
+    }
+
+    /// Returns the current taskbar/dock progress value in `[0.0, 1.0]`, or `-1.0` on error.
+    + fn progress_value() f32 {
+        let h = this.handle ?? return -1.0
+        @unsafe : return SDL_GetWindowProgressValue(h)
     }
 
     /// Requests user attention by flashing the window's taskbar/dock icon.
@@ -537,6 +967,18 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
         @unsafe : return SDL_StopTextInput(h)
     }
 
+    /// Returns `true` if text input is currently active for this window.
+    + fn text_input_active() bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_TextInputActive(h)
+    }
+
+    /// Dismisses any in-progress IME composition text for this window.
+    + fn clear_composition() bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_ClearComposition(h)
+    }
+
     /// Sets the logical text input rectangle and caret offset for OS IME candidate popups.
     + fn set_text_input_area(rect: Rect, cursor: i32 (0)) bool {
         let h = this.handle ?? return false
@@ -584,6 +1026,30 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
         return Renderer{ handle: h }
     }
 
+    /// Creates a 2D renderer configured with an SDL3 `Properties` group.
+    + static fn create_with_properties(props: Properties) Renderer !SdlError {
+        if !props.is_valid : throw .failed("properties handle is invalid")
+        let h = SDL_CreateRendererWithProperties(props.id())
+        if !isset(h) : throw .failed(get_error())
+        return Renderer{ handle: h }
+    }
+
+    /// Creates a headless software 2D renderer targeting an existing CPU `Surface`.
+    + static fn create_software(surface: Surface) Renderer !SdlError {
+        let sh = surface.raw_handle() ?? throw .failed("surface is destroyed")
+        let h = { @unsafe : <- SDL_CreateSoftwareRenderer(sh) }
+        if !isset(h) : throw .failed(get_error())
+        return Renderer{ handle: h }
+    }
+
+    /// Returns a non-owning handle to the `Window` associated with this renderer, or `null` (e.g. software renderer).
+    + fn get_window() ?Window {
+        let h = this.handle ?? return null
+        let wh = { @unsafe : <- SDL_GetRenderWindow(h) }
+        if !isset(wh) : return null
+        return Window{ handle: wh, owned: false }
+    }
+
     /// Returns the raw `SDL_Renderer*` pointer for FFI interoperability, or `null` if destroyed.
     + fn raw_handle() ?ptr {
         return this.handle
@@ -618,16 +1084,60 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
         @unsafe : return SDL_SetRenderDrawColor(h, r, g, b, a)
     }
 
+    /// Returns the current 8-bit `(r, g, b, a)` drawing color.
+    + fn get_draw_color() (u8, u8, u8, u8) {
+        let h = this.handle ?? return (0, 0, 0, 0)
+        let r: u8 = 0
+        let g: u8 = 0
+        let b: u8 = 0
+        let a: u8 = 0
+        @unsafe : SDL_GetRenderDrawColor(h, &r, &g, &b, &a)
+        return (r, g, b, a)
+    }
+
     /// Sets the floating-point RGBA drawing color (components typically in `[0.0, 1.0]`).
     + fn set_draw_color_float(r: f32, g: f32, b: f32, a: f32 (1.0)) bool {
         let h = this.handle ?? return false
         @unsafe : return SDL_SetRenderDrawColorFloat(h, r, g, b, a)
     }
 
+    /// Returns the current floating-point `(r, g, b, a)` drawing color.
+    + fn get_draw_color_float() (f32, f32, f32, f32) {
+        let h = this.handle ?? return (0, 0, 0, 0)
+        let r: f32 = 0
+        let g: f32 = 0
+        let b: f32 = 0
+        let a: f32 = 0
+        @unsafe : SDL_GetRenderDrawColorFloat(h, &r, &g, &b, &a)
+        return (r, g, b, a)
+    }
+
+    /// Sets the HDR color multiplier applied to render operations.
+    + fn set_color_scale(scale: f32) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetRenderColorScale(h, scale)
+    }
+
+    /// Returns the current HDR color multiplier.
+    + fn get_color_scale() f32 {
+        let h = this.handle ?? return 1.0
+        let s: f32 = 1.0
+        @unsafe : SDL_GetRenderColorScale(h, &s)
+        return s
+    }
+
     /// Sets the blend mode (`BLENDMODE_*`) for primitive drawing operations.
     + fn set_draw_blend_mode(mode: u32) bool {
         let h = this.handle ?? return false
         @unsafe : return SDL_SetRenderDrawBlendMode(h, mode)
+    }
+
+    /// Returns the active blend mode (`BLENDMODE_*`) for primitive drawing.
+    + fn get_draw_blend_mode() u32 {
+        let h = this.handle ?? return BLENDMODE_NONE
+        let m: u32 = BLENDMODE_NONE
+        @unsafe : SDL_GetRenderDrawBlendMode(h, &m)
+        return m
     }
 
     /// Clears the current render target using the active draw color.
@@ -652,6 +1162,36 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
     + fn set_vsync(vsync: i32) bool {
         let h = this.handle ?? return false
         @unsafe : return SDL_SetRenderVSync(h, vsync)
+    }
+
+    /// Returns the currently configured vertical sync mode.
+    + fn get_vsync() i32 {
+        let h = this.handle ?? return 0
+        let v: i32 = 0
+        @unsafe : SDL_GetRenderVSync(h, &v)
+        return v
+    }
+
+    /// Draws built-in 8x8 pixel debug ASCII text at `(x, y)` using the current draw color (zero-alloc for < 512 bytes).
+    + fn debug_text(x: f32, y: f32, text: local &[u8]) bool {
+        let h = this.handle ?? return false
+        return with_cstr(text, fn(ctext: ?cstring) bool {
+            @unsafe : return SDL_RenderDebugText(h, x, y, ctext)
+        })
+    }
+
+    /// Sets the default `ScaleMode` used by newly created textures on this renderer.
+    + fn set_default_texture_scale_mode(mode: ScaleMode) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetDefaultTextureScaleMode(h, mode.to(i32))
+    }
+
+    /// Returns the default `ScaleMode` for newly created textures on this renderer.
+    + fn get_default_texture_scale_mode() ScaleMode {
+        let h = this.handle ?? return .linear
+        let raw: i32 = 1
+        @unsafe : SDL_GetDefaultTextureScaleMode(h, &raw)
+        return scale_mode_from_i32(raw)
     }
 
     /// Sets or clears (`null`) the clipping rectangle for subsequent draw calls.
@@ -700,13 +1240,21 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
         return (w, h)
     }
 
-    /// Converts window logical coordinates `(window_x, window_y)` into renderer coordinates.
-    + fn coordinates_from_window(window_x: f32, window_y: f32) (f32, f32) {
-        let h = this.handle ?? return (0, 0)
-        let rx: f32 = 0
-        let ry: f32 = 0
-        @unsafe : SDL_RenderCoordinatesFromWindow(h, window_x, window_y, &rx, &ry)
-        return (rx, ry)
+    /// Returns `(width, height)` of the current render target or backbuffer accounting for logical presentation.
+    + fn get_current_output_size() (i32, i32) {
+        let hdl = this.handle ?? return (0, 0)
+        let w: i32 = 0
+        let h: i32 = 0
+        @unsafe : SDL_GetCurrentRenderOutputSize(hdl, &w, &h)
+        return (w, h)
+    }
+
+    /// Returns the safe rendering area rectangle, or `null` on error.
+    + fn get_safe_area() ?Rect {
+        let h = this.handle ?? return null
+        let r = Rect{}
+        @unsafe : if SDL_GetRenderSafeArea(h, &r) : return r
+        return null
     }
 
     /// Sets the active render target to a `TextureAccess.target` texture, or `null` for the default window target.
@@ -737,6 +1285,30 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
             if isset(ch) && ch == raw : return cur
         }
         return null
+    }
+
+    /// Converts window logical coordinates `(window_x, window_y)` into renderer coordinates.
+    + fn coordinates_from_window(window_x: f32, window_y: f32) (f32, f32) {
+        let h = this.handle ?? return (0, 0)
+        let rx: f32 = 0
+        let ry: f32 = 0
+        @unsafe : SDL_RenderCoordinatesFromWindow(h, window_x, window_y, &rx, &ry)
+        return (rx, ry)
+    }
+
+    /// Converts renderer coordinates `(x, y)` back into window logical coordinates.
+    + fn coordinates_to_window(x: f32, y: f32) (f32, f32) {
+        let h = this.handle ?? return (0, 0)
+        let wx: f32 = 0
+        let wy: f32 = 0
+        @unsafe : SDL_RenderCoordinatesToWindow(h, x, y, &wx, &wy)
+        return (wx, wy)
+    }
+
+    /// Converts pointer coordinates inside `event` in-place from window coordinates to renderer coordinates.
+    + fn convert_event_to_render_coordinates(event: local mut &Event) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_ConvertEventToRenderCoordinates(h, (&event.raw).@cast(*Event))
     }
 
     /// Fills a single rectangle with the current draw color.
@@ -896,6 +1468,21 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
         @unsafe : return SDL_RenderTexture9Grid(h, th, sp, left_width, right_width, top_height, bottom_height, scale, dp)
     }
 
+    /// Renders `texture` mapped onto an affine parallelogram defined by `(origin, right, down)` corner points.
+    + fn render_texture_affine(texture: Texture, src: ?FRect (null), origin: ?FPoint (null), right: ?FPoint (null), down: ?FPoint (null)) bool {
+        let h = this.handle ?? return false
+        let th = texture.raw_handle() ?? return false
+        let s = src ?? FRect{}
+        let o = origin ?? FPoint{}
+        let r = right ?? FPoint{}
+        let d = down ?? FPoint{}
+        let sp: ?*FRect = isset(src) ? @ref(s) : null
+        let op: ?*FPoint = isset(origin) ? @ref(o) : null
+        let rp: ?*FPoint = isset(right) ? @ref(r) : null
+        let dp: ?*FPoint = isset(down) ? @ref(d) : null
+        @unsafe : return SDL_RenderTextureAffine(h, th, sp, op, rp, dp)
+    }
+
     /// Reads pixels from the current render target into a newly allocated `Surface`.
     ///
     /// Caller must call `destroy()` on the returned `Surface`.
@@ -946,10 +1533,37 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
         @unsafe : return SDL_SetRenderScale(h, sx, sy)
     }
 
+    /// Returns the current `(scale_x, scale_y)` drawing scale factors.
+    + fn get_scale() (f32, f32) {
+        let h = this.handle ?? return (1.0, 1.0)
+        let sx: f32 = 1.0
+        let sy: f32 = 1.0
+        @unsafe : SDL_GetRenderScale(h, &sx, &sy)
+        return (sx, sy)
+    }
+
     /// Configures resolution-independent logical presentation `(w, h)` using `mode`.
     + fn set_logical_presentation(w: i32, h: i32, mode: LogicalPresentation) bool {
         let hdl = this.handle ?? return false
         @unsafe : return SDL_SetRenderLogicalPresentation(hdl, w, h, mode.to(i32))
+    }
+
+    /// Returns `(w, h, mode)` of the active logical presentation configuration.
+    + fn get_logical_presentation() (i32, i32, LogicalPresentation) {
+        let hdl = this.handle ?? return (0, 0, .disabled)
+        let w: i32 = 0
+        let h: i32 = 0
+        let raw_mode: i32 = 0
+        @unsafe : SDL_GetRenderLogicalPresentation(hdl, &w, &h, &raw_mode)
+        return (w, h, logical_presentation_from_i32(raw_mode))
+    }
+
+    /// Returns the destination rectangle occupied by logical presentation within the output viewport.
+    + fn get_logical_presentation_rect() FRect {
+        let hdl = this.handle ?? return FRect{}
+        let r = FRect{}
+        @unsafe : SDL_GetRenderLogicalPresentationRect(hdl, &r)
+        return r
     }
 }
 
@@ -1131,16 +1745,38 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
         @unsafe : return SDL_SetTextureBlendMode(h, mode)
     }
 
-    /// Sets the sampling filter (`ScaleMode.nearest` or `ScaleMode.linear`) for this texture.
+    /// Returns the current blend mode (`BLENDMODE_*`) of this texture.
+    + fn blend_mode() u32 {
+        let h = this.handle ?? return BLENDMODE_NONE
+        let m: u32 = BLENDMODE_NONE
+        @unsafe : SDL_GetTextureBlendMode(h, &m)
+        return m
+    }
+
+    /// Sets the sampling filter (`ScaleMode.nearest`, `.linear`, or `.pixelart`) for this texture.
     + fn set_scale_mode(mode: ScaleMode) bool {
         let h = this.handle ?? return false
         @unsafe : return SDL_SetTextureScaleMode(h, mode.to(i32))
+    }
+
+    /// Returns the current sampling filter (`ScaleMode`) of this texture.
+    + fn scale_mode() ScaleMode {
+        let h = this.handle ?? return .linear
+        let raw: i32 = 1
+        @unsafe : SDL_GetTextureScaleMode(h, &raw)
+        return scale_mode_from_i32(raw)
     }
 
     /// Sets an additional RGB color multiplier (`0..255`) applied when rendering this texture.
     + fn set_color_mod(r: u8, g: u8, b: u8) bool {
         let h = this.handle ?? return false
         @unsafe : return SDL_SetTextureColorMod(h, r, g, b)
+    }
+
+    /// Sets a floating-point RGB color multiplier (supports HDR values > `1.0`).
+    + fn set_color_mod_float(r: f32, g: f32, b: f32) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetTextureColorModFloat(h, r, g, b)
     }
 
     /// Returns the current `(r, g, b)` color modulation values for this texture.
@@ -1153,10 +1789,26 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
         return (r, g, b)
     }
 
+    /// Returns the current floating-point `(r, g, b)` color modulation values for this texture.
+    + fn color_mod_float() (f32, f32, f32) {
+        let h = this.handle ?? return (1.0, 1.0, 1.0)
+        let r: f32 = 1.0
+        let g: f32 = 1.0
+        let b: f32 = 1.0
+        @unsafe : SDL_GetTextureColorModFloat(h, &r, &g, &b)
+        return (r, g, b)
+    }
+
     /// Sets an additional alpha multiplier (`0..255`) applied when rendering this texture.
     + fn set_alpha_mod(alpha: u8) bool {
         let h = this.handle ?? return false
         @unsafe : return SDL_SetTextureAlphaMod(h, alpha)
+    }
+
+    /// Sets a floating-point alpha multiplier (`0.0..1.0`).
+    + fn set_alpha_mod_float(alpha: f32) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetTextureAlphaModFloat(h, alpha)
     }
 
     /// Returns the current alpha modulation value (`0..255`) for this texture.
@@ -1166,17 +1818,60 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
         @unsafe : SDL_GetTextureAlphaMod(h, &a)
         return a
     }
+
+    /// Returns the current floating-point alpha modulation value for this texture.
+    + fn alpha_mod_float() f32 {
+        let h = this.handle ?? return 1.0
+        let a: f32 = 1.0
+        @unsafe : SDL_GetTextureAlphaModFloat(h, &a)
+        return a
+    }
 }
 
-/// An SDL3 system cursor. Call `destroy()` when done.
+/// An SDL3 system or custom mouse cursor. Call `destroy()` when done.
 + class Cursor {
     handle: ?ptr (null)
+    owned: bool (true)
 
     /// Creates one of the standard OS system cursors.
     + static fn system(kind: SystemCursor) Cursor !SdlError {
         let h = SDL_CreateSystemCursor(kind.to(i32))
         if !isset(h) : throw .failed(get_error())
-        return Cursor{ handle: h }
+        return Cursor{ handle: h, owned: true }
+    }
+
+    /// Creates a custom full-color cursor from a `Surface` with hotspot `(hot_x, hot_y)`.
+    + static fn from_surface(surface: Surface, hot_x: i32 (0), hot_y: i32 (0)) Cursor !SdlError {
+        let sh = surface.raw_handle() ?? throw .failed("surface is destroyed")
+        let h = { @unsafe : <- SDL_CreateColorCursor(sh, hot_x, hot_y) }
+        if !isset(h) : throw .failed(get_error())
+        return Cursor{ handle: h, owned: true }
+    }
+
+    /// Creates a custom 1-bit monochrome cursor from MSB-first `data` and `mask` bitmaps (`w` must be a multiple of 8).
+    + static fn create(data: local &[u8], mask: local &[u8], w: i32, h_size: i32, hot_x: i32 (0), hot_y: i32 (0)) Cursor !SdlError {
+        if w <= 0 || h_size <= 0 || (w % 8) != 0 : throw .failed("invalid monochrome cursor dimensions")
+        let needed: u64 = (w / 8).to(u64) * h_size.to(u64)
+        if data.length.to(u64) < needed || mask.length.to(u64) < needed {
+            throw .failed("cursor bitmap buffer too small")
+        }
+        let hdl = { @unsafe : <- SDL_CreateCursor(data.data, mask.data, w, h_size, hot_x, hot_y) }
+        if !isset(hdl) : throw .failed(get_error())
+        return Cursor{ handle: hdl, owned: true }
+    }
+
+    /// Returns a non-owning handle to the OS default cursor, or `null`.
+    + static fn get_default() ?Cursor {
+        let h = SDL_GetDefaultCursor()
+        if !isset(h) : return null
+        return Cursor{ handle: h, owned: false }
+    }
+
+    /// Returns a non-owning handle to the currently active cursor, or `null`.
+    + static fn current() ?Cursor {
+        let h = SDL_GetCursor()
+        if !isset(h) : return null
+        return Cursor{ handle: h, owned: false }
     }
 
     /// Returns the raw `SDL_Cursor*` pointer for FFI interoperability, or `null` if destroyed.
@@ -1195,11 +1890,13 @@ fn sdl_window_hit_test_trampoline(sdl_w: ?ptr, area: *[Point], data: ?ptr) i32 {
         @unsafe : return SDL_SetCursor(h)
     }
 
-    /// Destroys the cursor. Safe to call multiple times.
+    /// Destroys the cursor if owned. Safe to call multiple times.
     + fn destroy() {
         let h = this.handle
         if isset(h) {
-            @unsafe : SDL_DestroyCursor(h)
+            if this.owned {
+                @unsafe : SDL_DestroyCursor(h)
+            }
             this.handle = null
         }
     }

@@ -20,6 +20,30 @@
     return SDL_IsGamepad(instance_id)
 }
 
+/// Returns the human-readable name of gamepad `instance_id` without opening it, or `""`.
++ fn get_gamepad_name_for_id(instance_id: u32) String {
+    let p = SDL_GetGamepadNameForID(instance_id)
+    if isset(p) : return p.to_string()
+    return ""
+}
+
+/// Returns the `GamepadType` of `instance_id` without opening it.
++ fn get_gamepad_type_for_id(instance_id: u32) GamepadType {
+    return gamepad_type_from_i32(SDL_GetGamepadTypeForID(instance_id))
+}
+
+/// Adds a controller mapping string in SDL GameControllerDB format (`1` = added, `0` = updated, `-1` = error).
++ fn add_gamepad_mapping(mapping: local &[u8]) i32 {
+    return with_cstr(mapping, fn(cm: ?cstring) i32 {
+        return SDL_AddGamepadMapping(cm)
+    })
+}
+
+/// Manually updates the state of all open gamepads.
++ fn update_gamepads() {
+    SDL_UpdateGamepads()
+}
+
 /// An opened SDL3 game controller (`SDL_Gamepad`). Call `close()` or `destroy()` when done.
 + class Gamepad {
     handle: ?ptr (null)
@@ -56,6 +80,64 @@
         @unsafe : return SDL_GamepadConnected(h)
     }
 
+    /// Returns the controller hardware type (`GamepadType`).
+    + fn type() GamepadType {
+        let h = this.handle ?? return .unknown
+        @unsafe : return gamepad_type_from_i32(SDL_GetGamepadType(h))
+    }
+
+    /// Returns the USB vendor ID of this gamepad, or `0` if unavailable.
+    + fn vendor() u16 {
+        let h = this.handle ?? return 0
+        @unsafe : return SDL_GetGamepadVendor(h)
+    }
+
+    /// Returns the USB product ID of this gamepad, or `0` if unavailable.
+    + fn product() u16 {
+        let h = this.handle ?? return 0
+        @unsafe : return SDL_GetGamepadProduct(h)
+    }
+
+    /// Returns the assigned player index (`0..`), or `-1` if unset.
+    + fn player_index() i32 {
+        let h = this.handle ?? return -1
+        @unsafe : return SDL_GetGamepadPlayerIndex(h)
+    }
+
+    /// Sets the player index (e.g. player LED indicator) for this gamepad.
+    + fn set_player_index(index: i32) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetGamepadPlayerIndex(h, index)
+    }
+
+    /// Returns `(power_state, battery_percent)` for this gamepad (`percent` is `-1` if unknown).
+    + fn power_info() (PowerState, i32) {
+        let h = this.handle ?? return (.unknown, -1)
+        let pct: i32 = -1
+        let raw = { @unsafe : <- SDL_GetGamepadPowerInfo(h, &pct) }
+        return (power_state_from_i32(raw), pct)
+    }
+
+    /// Returns a non-owning handle to the underlying `Joystick`, or `null` if closed.
+    + fn joystick() ?Joystick {
+        let h = this.handle ?? return null
+        let jh = { @unsafe : <- SDL_GetGamepadJoystick(h) }
+        if !isset(jh) : return null
+        return Joystick{ handle: jh, owned: false }
+    }
+
+    /// Returns `true` if the physical controller has `button`.
+    + fn has_button(button: GamepadButton) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_GamepadHasButton(h, button.to(i32))
+    }
+
+    /// Returns `true` if the physical controller has `axis`.
+    + fn has_axis(axis: GamepadAxis) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_GamepadHasAxis(h, axis.to(i32))
+    }
+
     /// Returns `true` if `button` is currently pressed.
     + fn get_button(button: GamepadButton) bool {
         let h = this.handle ?? return false
@@ -68,10 +150,86 @@
         @unsafe : return SDL_GetGamepadAxis(h, axis.to(i32))
     }
 
+    /// Returns the normalized floating-point value of `axis` (`[-1.0, 1.0]` for sticks, `[0.0, 1.0]` for triggers).
+    + fn get_axis_normalized(axis: GamepadAxis) f32 {
+        let v = this.get_axis(axis)
+        if v < 0 : return v.to(f32) / 32768.0
+        return v.to(f32) / 32767.0
+    }
+
     /// Starts a rumble (vibration) effect on the gamepad's low/high frequency motors for `duration_ms` ms.
     + fn rumble(low_frequency: u16, high_frequency: u16, duration_ms: u32) bool {
         let h = this.handle ?? return false
         @unsafe : return SDL_RumbleGamepad(h, low_frequency, high_frequency, duration_ms)
+    }
+
+    /// Starts a rumble effect on the gamepad's left and right triggers for `duration_ms` ms.
+    + fn rumble_triggers(left: u16, right: u16, duration_ms: u32) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_RumbleGamepadTriggers(h, left, right, duration_ms)
+    }
+
+    /// Sets the gamepad's RGB LED color, if supported.
+    + fn set_led(r: u8, g: u8, b: u8) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetGamepadLED(h, r, g, b)
+    }
+
+    /// Returns `true` if this gamepad has a built-in `sensor_type` (e.g. `SensorType.gyro` or `.accel`).
+    + fn has_sensor(sensor_type: SensorType) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_GamepadHasSensor(h, sensor_type.to(i32))
+    }
+
+    /// Enables or disables reporting for a built-in gamepad sensor.
+    + fn set_sensor_enabled(sensor_type: SensorType, enabled: bool) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetGamepadSensorEnabled(h, sensor_type.to(i32), enabled)
+    }
+
+    /// Returns `true` if `sensor_type` is currently enabled on this gamepad.
+    + fn sensor_enabled(sensor_type: SensorType) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_GamepadSensorEnabled(h, sensor_type.to(i32))
+    }
+
+    /// Returns the sample rate in Hz for `sensor_type`, or `0.0` if unavailable.
+    + fn get_sensor_data_rate(sensor_type: SensorType) f32 {
+        let h = this.handle ?? return 0.0
+        @unsafe : return SDL_GetGamepadSensorDataRate(h, sensor_type.to(i32))
+    }
+
+    /// Reads the latest sensor values into `out` (typically 3 floats) without allocating.
+    + fn get_sensor_data(sensor_type: SensorType, out: local mut &[f32]) bool {
+        let h = this.handle ?? return false
+        if out.length == 0 : return true
+        if out.length > 0x7fffffff : return false
+        @unsafe : return SDL_GetGamepadSensorData(h, sensor_type.to(i32), out.data, out.length.to(i32))
+    }
+
+    /// Returns the number of touchpads on this gamepad.
+    + fn num_touchpads() i32 {
+        let h = this.handle ?? return 0
+        @unsafe : return SDL_GetNumGamepadTouchpads(h)
+    }
+
+    /// Returns the maximum simultaneous fingers supported on `touchpad`.
+    + fn num_touchpad_fingers(touchpad: i32) i32 {
+        let h = this.handle ?? return 0
+        @unsafe : return SDL_GetNumGamepadTouchpadFingers(h, touchpad)
+    }
+
+    /// Queries the current state of `finger` on `touchpad`, or `null` on failure.
+    + fn get_touchpad_finger(touchpad: i32, finger: i32) ?TouchpadFingerState {
+        let h = this.handle ?? return null
+        let down = false
+        let x: f32 = 0
+        let y: f32 = 0
+        let pressure: f32 = 0
+        @unsafe : if SDL_GetGamepadTouchpadFinger(h, touchpad, finger, &down, &x, &y, &pressure) {
+            return TouchpadFingerState{ down: down, x: x, y: y, pressure: pressure }
+        }
+        return null
     }
 
     /// Closes the gamepad handle. Safe to call multiple times.

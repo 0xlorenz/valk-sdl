@@ -1,11 +1,240 @@
-// Safe SDL3 audio stream wrapper (`AudioStream`).
+// Safe SDL3 audio wrappers (`AudioDevice`, `AudioStream`, WAV loading, device enumeration, and mixing).
 
-/// An SDL3 audio stream bound to an audio playback or recording device (`SDL_AudioStream`).
+/// Returns the number of built-in audio drivers.
++ fn get_num_audio_drivers() i32 { return SDL_GetNumAudioDrivers() }
+
+/// Returns the name of the audio driver at `index`, or `""` if out of range.
++ fn get_audio_driver(index: i32) String {
+    let p = SDL_GetAudioDriver(index)
+    if isset(p) : return p.to_string()
+    return ""
+}
+
+/// Returns the name of the currently initialized audio driver, or `""` if not initialized.
++ fn get_current_audio_driver() String {
+    let p = SDL_GetCurrentAudioDriver()
+    if isset(p) : return p.to_string()
+    return ""
+}
+
+/// Returns the device IDs of all available physical audio playback devices. Requires `INIT_AUDIO`.
++ fn get_audio_playback_devices() Array[u32] {
+    let out = Array[u32]{}
+    let count: i32 = 0
+    let ids = SDL_GetAudioPlaybackDevices(&count)
+    if !isset(ids) : return out
+    let i: i32 = 0
+    while i < count {
+        @unsafe : out.append(ids[i.to(uint)])
+        i++
+    }
+    @unsafe : SDL_free(ids.@cast(?ptr))
+    return out
+}
+
+/// Returns the device IDs of all available physical audio recording devices. Requires `INIT_AUDIO`.
++ fn get_audio_recording_devices() Array[u32] {
+    let out = Array[u32]{}
+    let count: i32 = 0
+    let ids = SDL_GetAudioRecordingDevices(&count)
+    if !isset(ids) : return out
+    let i: i32 = 0
+    while i < count {
+        @unsafe : out.append(ids[i.to(uint)])
+        i++
+    }
+    @unsafe : SDL_free(ids.@cast(?ptr))
+    return out
+}
+
+/// Returns the human-readable name of audio device `device_id`, or `""` if unknown.
++ fn get_audio_device_name(device_id: u32) String {
+    let p = SDL_GetAudioDeviceName(device_id)
+    if isset(p) : return p.to_string()
+    return ""
+}
+
+/// Returns `(spec, sample_frames)` for audio device `device_id`, or `null` on failure.
++ fn get_audio_device_format(device_id: u32) ?(AudioSpec, i32) {
+    let spec = AudioSpec{}
+    let frames: i32 = 0
+    if SDL_GetAudioDeviceFormat(device_id, &spec, &frames) : return (spec, frames)
+    return null
+}
+
+/// Returns the gain multiplier for audio device `device_id`, or `-1.0` on error.
++ fn get_audio_device_gain(device_id: u32) f32 {
+    return SDL_GetAudioDeviceGain(device_id)
+}
+
+/// Sets the gain multiplier (`0.0` = silence, `1.0` = unity) for audio device `device_id`.
++ fn set_audio_device_gain(device_id: u32, gain: f32) bool {
+    return SDL_SetAudioDeviceGain(device_id, gain)
+}
+
+/// Loads a RIFF WAV audio file from `path` into a managed `WavData` buffer.
++ fn load_wav(path: local &[u8]) WavData !SdlError {
+    let ok, spec, buf, len = with_cstr(path, fn(cpath: ?cstring) (bool, AudioSpec, ?ptr, u32) {
+        let s = AudioSpec{}
+        let b: ?ptr = null
+        let n: u32 = 0
+        let res = SDL_LoadWAV(cpath, &s, &b, &n)
+        return (res, s, b, n)
+    })
+    if !ok : throw .failed(get_error())
+    let b = buf ?? throw .failed(get_error())
+    let out = [u8]{ 0 x len.to(uint) }
+    if len > 0 {
+        @memcpy(b, out.data, len.to(uint))
+    }
+    @unsafe : SDL_free(b)
+    return WavData{ spec: spec, data: out }
+}
+
+/// Decodes a RIFF WAV file directly from in-memory `bytes` into a managed `WavData` buffer.
++ fn load_wav_bytes(bytes: local &[u8]) WavData !SdlError {
+    if bytes.length == 0 : throw .failed("empty WAV buffer")
+    let io = { @unsafe : <- SDL_IOFromConstMem(bytes.data, bytes.length) }
+    if !isset(io) : throw .failed(get_error())
+    let spec = AudioSpec{}
+    let buf: ?ptr = null
+    let len: u32 = 0
+    let ok = { @unsafe : <- SDL_LoadWAV_IO(io, true, &spec, &buf, &len) }
+    if !ok : throw .failed(get_error())
+    let b = buf ?? throw .failed(get_error())
+    let out = [u8]{ 0 x len.to(uint) }
+    if len > 0 {
+        @memcpy(b, out.data, len.to(uint))
+    }
+    @unsafe : SDL_free(b)
+    return WavData{ spec: spec, data: out }
+}
+
+/// Mixes `src` audio samples into `dst` in-place at `volume` (`0.0..1.0`) using `format` (`AUDIO_*`).
+///
+/// Mixes `min(dst.length, src.length)` bytes without allocating.
++ fn mix_audio(dst: local mut &[u8], src: local &[u8], format: u32, volume: f32 (1.0)) bool {
+    let len = dst.length < src.length ? dst.length : src.length
+    if len == 0 : return true
+    if len > 0xffffffff : return false
+    @unsafe : return SDL_MixAudio(dst.data, src.data, format, len.to(u32), volume)
+}
+
+/// A logical SDL3 audio device (`SDL_AudioDeviceID`) to which multiple `AudioStream`s can be bound and mixed.
++ class AudioDevice {
+    dev_id: u32 (0)
+
+    /// Opens a logical audio device for `device_id` with an optional desired `spec`.
+    + static fn open(device_id: u32, spec: ?AudioSpec (null)) AudioDevice !SdlError {
+        let id: u32 = 0
+        if isset(spec) {
+            let s: AudioSpec = spec
+            if s.channels <= 0 || s.freq <= 0 : throw .failed("invalid audio spec")
+            id = SDL_OpenAudioDevice(device_id, &s)
+        } else {
+            id = SDL_OpenAudioDevice(device_id, null)
+        }
+        if id == 0 : throw .failed(get_error())
+        return AudioDevice{ dev_id: id }
+    }
+
+    /// Opens the system's default audio playback device.
+    + static fn open_default_playback(spec: ?AudioSpec (null)) AudioDevice !SdlError {
+        return AudioDevice.open(AUDIO_DEVICE_DEFAULT_PLAYBACK, spec) ! throw E
+    }
+
+    /// Opens the system's default audio recording device.
+    + static fn open_default_recording(spec: ?AudioSpec (null)) AudioDevice !SdlError {
+        return AudioDevice.open(AUDIO_DEVICE_DEFAULT_RECORDING, spec) ! throw E
+    }
+
+    /// Returns the logical `SDL_AudioDeviceID`, or `0` if closed.
+    + fn id() u32 { return this.dev_id }
+    /// Returns `true` if this device is still open.
+    + get is_valid: bool { return this.dev_id != 0 }
+
+    /// Binds a standalone `AudioStream` to this device for mixed playback or capture.
+    + fn bind_stream(stream: AudioStream) bool {
+        if this.dev_id == 0 : return false
+        let sh = stream.raw_handle() ?? return false
+        @unsafe : return SDL_BindAudioStream(this.dev_id, sh)
+    }
+
+    /// Unbinds `stream` from its audio device.
+    + fn unbind_stream(stream: AudioStream) {
+        let sh = stream.raw_handle() ?? return
+        @unsafe : SDL_UnbindAudioStream(sh)
+    }
+
+    /// Pauses audio processing on this logical device.
+    + fn pause() bool {
+        if this.dev_id == 0 : return false
+        return SDL_PauseAudioDevice(this.dev_id)
+    }
+
+    /// Resumes audio processing on this logical device.
+    + fn resume() bool {
+        if this.dev_id == 0 : return false
+        return SDL_ResumeAudioDevice(this.dev_id)
+    }
+
+    /// Returns `true` if this logical device is paused.
+    + fn is_paused() bool {
+        if this.dev_id == 0 : return true
+        return SDL_AudioDevicePaused(this.dev_id)
+    }
+
+    /// Sets the master gain multiplier for this logical device.
+    + fn set_gain(gain: f32) bool {
+        if this.dev_id == 0 : return false
+        return SDL_SetAudioDeviceGain(this.dev_id, gain)
+    }
+
+    /// Returns the master gain multiplier for this logical device, or `-1.0` on error.
+    + fn gain() f32 {
+        if this.dev_id == 0 : return -1.0
+        return SDL_GetAudioDeviceGain(this.dev_id)
+    }
+
+    /// Returns `(spec, sample_frames)` of this device, or `null` on failure.
+    + fn format() ?(AudioSpec, i32) {
+        if this.dev_id == 0 : return null
+        return get_audio_device_format(this.dev_id)
+    }
+
+    /// Closes this logical audio device. Safe to call multiple times.
+    + fn close() {
+        if this.dev_id != 0 {
+            SDL_CloseAudioDevice(this.dev_id)
+            this.dev_id = 0
+        }
+    }
+
+    /// Alias for `close()`.
+    + fn destroy() {
+        this.close()
+    }
+}
+
+/// An SDL3 audio stream (`SDL_AudioStream`) for playback, recording, resampling, and format conversion.
 ///
 /// Requires `INIT_AUDIO` to be initialized. Newly opened device streams start paused; call `resume()`
 /// to start playback or recording, and call `destroy()` when done.
 + class AudioStream {
     handle: ?ptr (null)
+
+    /// Creates a standalone audio stream for resampling, channel conversion, or binding to an `AudioDevice`.
+    + static fn create(src_spec: ?AudioSpec (null), dst_spec: ?AudioSpec (null)) AudioStream !SdlError {
+        let s = src_spec ?? AudioSpec{}
+        let d = dst_spec ?? AudioSpec{}
+        if isset(src_spec) && (s.channels <= 0 || s.freq <= 0) : throw .failed("invalid source audio spec")
+        if isset(dst_spec) && (d.channels <= 0 || d.freq <= 0) : throw .failed("invalid destination audio spec")
+        let sp: ?*AudioSpec = isset(src_spec) ? @ref(s) : null
+        let dp: ?*AudioSpec = isset(dst_spec) ? @ref(d) : null
+        let h = SDL_CreateAudioStream(sp, dp)
+        if !isset(h) : throw .failed(get_error())
+        return AudioStream{ handle: h }
+    }
 
     /// Opens an audio stream on the system's default playback device using `spec`.
     + static fn open_default_playback(spec: AudioSpec) AudioStream !SdlError {
@@ -42,6 +271,24 @@
         @unsafe : return SDL_PutAudioStreamData(h, data.data, data.length.to(i32))
     }
 
+    /// Queues signed 16-bit PCM samples directly into the stream without copying.
+    + fn put_data_i16(samples: local &[i16]) bool {
+        let h = this.handle ?? return false
+        if samples.length == 0 : return true
+        let byte_len = samples.length * 2
+        if byte_len > 0x7fffffff : return false
+        @unsafe : return SDL_PutAudioStreamData(h, samples.data.@cast(?ptr), byte_len.to(i32))
+    }
+
+    /// Queues 32-bit float PCM samples directly into the stream without copying.
+    + fn put_data_f32(samples: local &[f32]) bool {
+        let h = this.handle ?? return false
+        if samples.length == 0 : return true
+        let byte_len = samples.length * 4
+        if byte_len > 0x7fffffff : return false
+        @unsafe : return SDL_PutAudioStreamData(h, samples.data.@cast(?ptr), byte_len.to(i32))
+    }
+
     /// Reads converted/recorded PCM bytes directly into caller-provided `out` without allocating.
     ///
     /// Returns the number of bytes written (`>= 0`), or `-1` on error.
@@ -52,10 +299,47 @@
         @unsafe : return SDL_GetAudioStreamData(h, out.data, cap)
     }
 
+    /// Returns the number of converted bytes currently available to read via `get_data_into()`, or `-1` on error.
+    + fn available_bytes() i32 {
+        let h = this.handle ?? return -1
+        @unsafe : return SDL_GetAudioStreamAvailable(h)
+    }
+
     /// Returns the number of bytes currently queued in the stream, or `-1` on error.
     + fn queued_bytes() i32 {
         let h = this.handle ?? return -1
         @unsafe : return SDL_GetAudioStreamQueued(h)
+    }
+
+    /// Updates the input and/or output `AudioSpec` of this stream (pass `null` to leave unchanged).
+    + fn set_format(src_spec: ?AudioSpec (null), dst_spec: ?AudioSpec (null)) bool {
+        let h = this.handle ?? return false
+        let s = src_spec ?? AudioSpec{}
+        let d = dst_spec ?? AudioSpec{}
+        let sp: ?*AudioSpec = isset(src_spec) ? @ref(s) : null
+        let dp: ?*AudioSpec = isset(dst_spec) ? @ref(d) : null
+        @unsafe : return SDL_SetAudioStreamFormat(h, sp, dp)
+    }
+
+    /// Returns `(src_spec, dst_spec)` currently configured on this stream, or `null` on error.
+    + fn get_format() ?(AudioSpec, AudioSpec) {
+        let h = this.handle ?? return null
+        let s = AudioSpec{}
+        let d = AudioSpec{}
+        @unsafe : if SDL_GetAudioStreamFormat(h, &s, &d) : return (s, d)
+        return null
+    }
+
+    /// Sets the pitch/playback speed multiplier (`1.0` = normal, `2.0` = double speed/octave up).
+    + fn set_frequency_ratio(ratio: f32) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetAudioStreamFrequencyRatio(h, ratio)
+    }
+
+    /// Returns the current frequency/pitch ratio, or `0.0` on error.
+    + fn frequency_ratio() f32 {
+        let h = this.handle ?? return 0.0
+        @unsafe : return SDL_GetAudioStreamFrequencyRatio(h)
     }
 
     /// Starts or resumes audio playback/recording on the bound device.
@@ -68,6 +352,36 @@
     + fn pause() bool {
         let h = this.handle ?? return false
         @unsafe : return SDL_PauseAudioStreamDevice(h)
+    }
+
+    /// Returns `true` if the bound audio device is currently paused.
+    + fn is_paused() bool {
+        let h = this.handle ?? return true
+        @unsafe : return SDL_AudioStreamDevicePaused(h)
+    }
+
+    /// Returns the `SDL_AudioDeviceID` this stream is bound to, or `0` if unbound.
+    + fn device_id() u32 {
+        let h = this.handle ?? return 0
+        @unsafe : return SDL_GetAudioStreamDevice(h)
+    }
+
+    /// Unbinds this stream from its currently bound `AudioDevice`.
+    + fn unbind() {
+        let h = this.handle ?? return
+        @unsafe : SDL_UnbindAudioStream(h)
+    }
+
+    /// Locks the stream mutex for serialized multi-threaded access.
+    + fn lock() bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_LockAudioStream(h)
+    }
+
+    /// Unlocks the stream mutex.
+    + fn unlock() bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_UnlockAudioStream(h)
     }
 
     /// Discards all currently queued audio data from the stream.

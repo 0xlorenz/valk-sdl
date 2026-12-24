@@ -276,6 +276,53 @@
     + cycle_resolve_texture: bool (false)
     _padding1: u8 (0)
     _padding2: u8 (0)
+
+    /// Builds a `GpuColorTargetInfo` targeting a `GpuTexture` (with optional MSAA resolve texture).
+    + static fn from_texture(
+        tex: GpuTexture,
+        load_op: i32 (GPU_LOADOP_CLEAR),
+        store_op: i32 (GPU_STOREOP_STORE),
+        clear_color: FColor (.{ r: 0, g: 0, b: 0, a: 1 }),
+        mip_level: u32 (0),
+        layer_or_depth_plane: u32 (0),
+        cycle: bool (false),
+        resolve_texture: ?GpuTexture (null),
+        resolve_mip_level: u32 (0),
+        resolve_layer: u32 (0),
+        cycle_resolve_texture: bool (false)
+    ) GpuColorTargetInfo {
+        let rt: ?ptr = isset(resolve_texture) ? resolve_texture.handle : null
+        return GpuColorTargetInfo{
+            texture: tex.handle,
+            mip_level: mip_level,
+            layer_or_depth_plane: layer_or_depth_plane,
+            clear_color: clear_color,
+            load_op: load_op,
+            store_op: store_op,
+            resolve_texture: rt,
+            resolve_mip_level: resolve_mip_level,
+            resolve_layer: resolve_layer,
+            cycle: cycle,
+            cycle_resolve_texture: cycle_resolve_texture
+        }
+    }
+
+    /// Builds a `GpuColorTargetInfo` targeting an acquired `GpuSwapchainTexture`.
+    + static fn from_swapchain(
+        swapchain: GpuSwapchainTexture,
+        load_op: i32 (GPU_LOADOP_CLEAR),
+        store_op: i32 (GPU_STOREOP_STORE),
+        clear_color: FColor (.{ r: 0, g: 0, b: 0, a: 1 }),
+        cycle: bool (false)
+    ) GpuColorTargetInfo {
+        return GpuColorTargetInfo{
+            texture: swapchain.texture,
+            clear_color: clear_color,
+            load_op: load_op,
+            store_op: store_op,
+            cycle: cycle
+        }
+    }
 }
 
 + struct GpuDepthStencilTargetInfo {
@@ -289,6 +336,33 @@
     + clear_stencil: u8 (0)
     + mip_level: u8 (0)
     + layer: u8 (0)
+
+    /// Builds a `GpuDepthStencilTargetInfo` targeting a depth/stencil `GpuTexture`.
+    + static fn from_texture(
+        tex: GpuTexture,
+        clear_depth: f32 (1.0),
+        load_op: i32 (GPU_LOADOP_CLEAR),
+        store_op: i32 (GPU_STOREOP_STORE),
+        stencil_load_op: i32 (GPU_LOADOP_DONT_CARE),
+        stencil_store_op: i32 (GPU_STOREOP_DONT_CARE),
+        cycle: bool (false),
+        clear_stencil: u8 (0),
+        mip_level: u8 (0),
+        layer: u8 (0)
+    ) GpuDepthStencilTargetInfo {
+        return GpuDepthStencilTargetInfo{
+            texture: tex.handle,
+            clear_depth: clear_depth,
+            load_op: load_op,
+            store_op: store_op,
+            stencil_load_op: stencil_load_op,
+            stencil_store_op: stencil_store_op,
+            cycle: cycle,
+            clear_stencil: clear_stencil,
+            mip_level: mip_level,
+            layer: layer
+        }
+    }
 }
 
 + struct GpuBlitInfo {
@@ -307,11 +381,21 @@
 + struct GpuBufferBinding {
     + buffer: ?ptr (null)
     + offset: u32 (0)
+
+    /// Builds a `GpuBufferBinding` from a safe `GpuBuffer` handle.
+    + static fn from(buffer: GpuBuffer, offset: u32 (0)) GpuBufferBinding {
+        return GpuBufferBinding{ buffer: buffer.handle, offset: offset }
+    }
 }
 
 + struct GpuTextureSamplerBinding {
     + texture: ?ptr (null)
     + sampler: ?ptr (null)
+
+    /// Builds a `GpuTextureSamplerBinding` from safe `GpuTexture` and `GpuSampler` handles.
+    + static fn from(texture: GpuTexture, sampler: GpuSampler) GpuTextureSamplerBinding {
+        return GpuTextureSamplerBinding{ texture: texture.handle, sampler: sampler.handle }
+    }
 }
 
 + struct GpuStorageBufferReadWriteBinding {
@@ -320,6 +404,11 @@
     _padding1: u8 (0)
     _padding2: u8 (0)
     _padding3: u8 (0)
+
+    /// Builds a `GpuStorageBufferReadWriteBinding` from a safe `GpuBuffer` handle.
+    + static fn from(buffer: GpuBuffer, cycle: bool (false)) GpuStorageBufferReadWriteBinding {
+        return GpuStorageBufferReadWriteBinding{ buffer: buffer.handle, cycle: cycle }
+    }
 }
 
 + struct GpuStorageTextureReadWriteBinding {
@@ -330,4 +419,9 @@
     _padding1: u8 (0)
     _padding2: u8 (0)
     _padding3: u8 (0)
+
+    /// Builds a `GpuStorageTextureReadWriteBinding` from a safe `GpuTexture` handle.
+    + static fn from(texture: GpuTexture, mip_level: u32 (0), layer: u32 (0), cycle: bool (false)) GpuStorageTextureReadWriteBinding {
+        return GpuStorageTextureReadWriteBinding{ texture: texture.handle, mip_level: mip_level, layer: layer, cycle: cycle }
+    }
 }

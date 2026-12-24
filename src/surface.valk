@@ -9,6 +9,18 @@ fn pixel_format_bytes_per_pixel(format: u32) u32 {
     return 0
 }
 
+/// Returns the bytes per pixel for a packed/array `PIXELFORMAT_*` constant, or `0` for FourCC/planar formats.
++ fn pixel_format_bpp(format: u32) u32 {
+    return pixel_format_bytes_per_pixel(format)
+}
+
+/// Returns the human-readable SDL3 name of `format` (e.g. `"SDL_PIXELFORMAT_ABGR8888"`).
++ fn get_pixel_format_name(format: u32) String {
+    let p = SDL_GetPixelFormatName(format)
+    if isset(p) : return p.to_string()
+    return ""
+}
+
 /// Active pixel lock on a `Surface`, providing zero-copy mutable access to pixel memory.
 ///
 /// Call `unlock()` when finished (e.g. via `defer { lock.unlock() }`). After `unlock()`,
@@ -56,6 +68,7 @@ fn pixel_format_bytes_per_pixel(format: u32) u32 {
 /// A CPU-memory pixel buffer (`SDL_Surface`). Call `destroy()` when done.
 + class Surface {
     handle: ?ptr (null)
+    owned: bool (true)
 
     /// Creates a new zero-initialized surface with the given dimensions and pixel format.
     + static fn create(width: i32, height: i32, format: u32 (PIXELFORMAT_RGBA32)) Surface !SdlError {
@@ -115,6 +128,16 @@ fn pixel_format_bytes_per_pixel(format: u32) u32 {
         return Surface{ handle: h }
     }
 
+    /// Loads a Windows BMP image directly from in-memory `bytes` into a new `Surface`.
+    + static fn from_bmp_bytes(bytes: local &[u8]) Surface !SdlError {
+        if bytes.length == 0 : throw .failed("empty BMP buffer")
+        let io = { @unsafe : <- SDL_IOFromConstMem(bytes.data, bytes.length) }
+        if !isset(io) : throw .failed(get_error())
+        let h = { @unsafe : <- SDL_LoadBMP_IO(io, true) }
+        if !isset(h) : throw .failed(get_error())
+        return Surface{ handle: h }
+    }
+
     /// Returns the raw `SDL_Surface*` pointer for FFI interoperability, or `null` if destroyed.
     + fn raw_handle() ?ptr {
         return this.handle
@@ -139,11 +162,13 @@ fn pixel_format_bytes_per_pixel(format: u32) u32 {
     /// SDL3 pixel format constant, or `0` if destroyed.
     + get format: u32 { return this.header().format }
 
-    /// Releases the underlying `SDL_Surface`. Safe to call multiple times.
+    /// Releases the underlying `SDL_Surface` if owned. Safe to call multiple times.
     + fn destroy() {
         let h = this.handle
         if isset(h) {
-            @unsafe : SDL_DestroySurface(h)
+            if this.owned {
+                @unsafe : SDL_DestroySurface(h)
+            }
             this.handle = null
         }
     }
@@ -160,6 +185,214 @@ fn pixel_format_bytes_per_pixel(format: u32) u32 {
         let nh = { @unsafe : <- SDL_ConvertSurface(h, format) }
         if !isset(nh) : throw .failed(get_error())
         return Surface{ handle: nh }
+    }
+
+    /// Returns a newly allocated copy of this surface. Caller must `destroy()` the returned surface.
+    + fn duplicate() Surface !SdlError {
+        let h = this.handle ?? throw .failed("surface is destroyed")
+        let nh = { @unsafe : <- SDL_DuplicateSurface(h) }
+        if !isset(nh) : throw .failed(get_error())
+        return Surface{ handle: nh }
+    }
+
+    /// Returns a new surface resized to `(width, height)` using `scale_mode`.
+    + fn scale(width: i32, height: i32, scale_mode: ScaleMode (.linear)) Surface !SdlError {
+        let h = this.handle ?? throw .failed("surface is destroyed")
+        if width <= 0 || height <= 0 : throw .failed("invalid scale dimensions")
+        let nh = { @unsafe : <- SDL_ScaleSurface(h, width, height, scale_mode.to(i32)) }
+        if !isset(nh) : throw .failed(get_error())
+        return Surface{ handle: nh }
+    }
+
+    /// Flips this surface in-place horizontally, vertically, or both.
+    + fn flip(mode: FlipMode) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_FlipSurface(h, mode.to(i32))
+    }
+
+    /// Clears the entire surface to normalized floating-point RGBA color `(r, g, b, a)`.
+    + fn clear(r: f32, g: f32, b: f32, a: f32 (1.0)) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_ClearSurface(h, r, g, b, a)
+    }
+
+    /// Maps an 8-bit `(r, g, b, a)` color to a packed pixel value in this surface's pixel format.
+    + fn map_rgba(r: u8, g: u8, b: u8, a: u8 (255)) u32 {
+        let h = this.handle ?? return 0
+        @unsafe : return SDL_MapSurfaceRGBA(h, r, g, b, a)
+    }
+
+    /// Fills `rect` (or the entire surface if `null`) with packed pixel `color` (from `map_rgba()`).
+    + fn fill_rect(rect: ?Rect, color: u32) bool {
+        let h = this.handle ?? return false
+        if isset(rect) {
+            let r: Rect = rect
+            @unsafe : return SDL_FillSurfaceRect(h, &r, color)
+        }
+        @unsafe : return SDL_FillSurfaceRect(h, null, color)
+    }
+
+    /// Fills a batch of rectangles with packed pixel `color`.
+    + fn fill_rects(rects: local &[Rect], color: u32) bool {
+        let h = this.handle ?? return false
+        if rects.length == 0 : return true
+        if rects.length > 0x7fffffff : return false
+        @unsafe : return SDL_FillSurfaceRects(h, rects.data, rects.length.to(i32), color)
+    }
+
+    /// Blits a region of this surface onto `dst` at `dst_rect` (1:1 copy with blending).
+    + fn blit(dst: Surface, src_rect: ?Rect (null), dst_rect: ?Rect (null)) bool {
+        let sh = this.handle ?? return false
+        let dh = dst.raw_handle() ?? return false
+        let s = src_rect ?? Rect{}
+        let d = dst_rect ?? Rect{}
+        let sp: ?*Rect = isset(src_rect) ? @ref(s) : null
+        let dp: ?*Rect = isset(dst_rect) ? @ref(d) : null
+        @unsafe : return SDL_BlitSurface(sh, sp, dh, dp)
+    }
+
+    /// Blits a region of this surface onto `dst` with scaling using `scale_mode`.
+    + fn blit_scaled(dst: Surface, src_rect: ?Rect (null), dst_rect: ?Rect (null), scale_mode: ScaleMode (.linear)) bool {
+        let sh = this.handle ?? return false
+        let dh = dst.raw_handle() ?? return false
+        let s = src_rect ?? Rect{}
+        let d = dst_rect ?? Rect{}
+        let sp: ?*Rect = isset(src_rect) ? @ref(s) : null
+        let dp: ?*Rect = isset(dst_rect) ? @ref(d) : null
+        @unsafe : return SDL_BlitSurfaceScaled(sh, sp, dh, dp, scale_mode.to(i32))
+    }
+
+    /// Blits a tiled region of this surface onto `dst`.
+    + fn blit_tiled(dst: Surface, src_rect: ?Rect (null), dst_rect: ?Rect (null)) bool {
+        let sh = this.handle ?? return false
+        let dh = dst.raw_handle() ?? return false
+        let s = src_rect ?? Rect{}
+        let d = dst_rect ?? Rect{}
+        let sp: ?*Rect = isset(src_rect) ? @ref(s) : null
+        let dp: ?*Rect = isset(dst_rect) ? @ref(d) : null
+        @unsafe : return SDL_BlitSurfaceTiled(sh, sp, dh, dp)
+    }
+
+    /// Blits this surface onto `dst` using 9-slice scaling.
+    + fn blit_9grid(dst: Surface, left_width: i32, right_width: i32, top_height: i32, bottom_height: i32, scale: f32 (1.0), scale_mode: ScaleMode (.linear), src_rect: ?Rect (null), dst_rect: ?Rect (null)) bool {
+        let sh = this.handle ?? return false
+        let dh = dst.raw_handle() ?? return false
+        let s = src_rect ?? Rect{}
+        let d = dst_rect ?? Rect{}
+        let sp: ?*Rect = isset(src_rect) ? @ref(s) : null
+        let dp: ?*Rect = isset(dst_rect) ? @ref(d) : null
+        @unsafe : return SDL_BlitSurface9Grid(sh, sp, left_width, right_width, top_height, bottom_height, scale, scale_mode.to(i32), dh, dp)
+    }
+
+    /// Reads the 8-bit RGBA color at `(x, y)`, or returns `null` if out of bounds.
+    + fn read_pixel(x: i32, y: i32) ?Color {
+        let h = this.handle ?? return null
+        let r: u8 = 0
+        let g: u8 = 0
+        let b: u8 = 0
+        let a: u8 = 0
+        @unsafe : if SDL_ReadSurfacePixel(h, x, y, &r, &g, &b, &a) : return Color{ r: r, g: g, b: b, a: a }
+        return null
+    }
+
+    /// Writes an 8-bit RGBA pixel at `(x, y)`.
+    + fn write_pixel(x: i32, y: i32, r: u8, g: u8, b: u8, a: u8 (255)) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_WriteSurfacePixel(h, x, y, r, g, b, a)
+    }
+
+    /// Enables or disables a transparent color key (`key` from `map_rgba()`).
+    + fn set_color_key(enabled: bool, key: u32) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetSurfaceColorKey(h, enabled, key)
+    }
+
+    /// Returns `true` if this surface has an active color key.
+    + fn has_color_key() bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SurfaceHasColorKey(h)
+    }
+
+    /// Returns the active color key pixel value, or `null` if unset.
+    + fn color_key() ?u32 {
+        let h = this.handle ?? return null
+        let k: u32 = 0
+        @unsafe : if SDL_GetSurfaceColorKey(h, &k) : return k
+        return null
+    }
+
+    /// Enables or disables RLE acceleration for blitting.
+    + fn set_rle(enabled: bool) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetSurfaceRLE(h, enabled)
+    }
+
+    /// Returns `true` if this surface is currently RLE-accelerated.
+    + fn has_rle() bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SurfaceHasRLE(h)
+    }
+
+    /// Sets the blend mode (`BLENDMODE_*`) used when blitting this surface.
+    + fn set_blend_mode(mode: u32) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetSurfaceBlendMode(h, mode)
+    }
+
+    /// Returns the blend mode (`BLENDMODE_*`) of this surface.
+    + fn blend_mode() u32 {
+        let h = this.handle ?? return BLENDMODE_NONE
+        let m: u32 = BLENDMODE_NONE
+        @unsafe : SDL_GetSurfaceBlendMode(h, &m)
+        return m
+    }
+
+    /// Sets the RGB color multiplier (`0..255`) used when blitting this surface.
+    + fn set_color_mod(r: u8, g: u8, b: u8) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetSurfaceColorMod(h, r, g, b)
+    }
+
+    /// Returns the current `(r, g, b)` color modulation of this surface.
+    + fn color_mod() (u8, u8, u8) {
+        let h = this.handle ?? return (255, 255, 255)
+        let r: u8 = 255
+        let g: u8 = 255
+        let b: u8 = 255
+        @unsafe : SDL_GetSurfaceColorMod(h, &r, &g, &b)
+        return (r, g, b)
+    }
+
+    /// Sets the alpha multiplier (`0..255`) used when blitting this surface.
+    + fn set_alpha_mod(alpha: u8) bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_SetSurfaceAlphaMod(h, alpha)
+    }
+
+    /// Returns the current alpha modulation (`0..255`) of this surface.
+    + fn alpha_mod() u8 {
+        let h = this.handle ?? return 255
+        let a: u8 = 255
+        @unsafe : SDL_GetSurfaceAlphaMod(h, &a)
+        return a
+    }
+
+    /// Sets or clears (`null`) the clipping rectangle for blits onto this surface.
+    + fn set_clip_rect(rect: ?Rect) bool {
+        let h = this.handle ?? return false
+        if isset(rect) {
+            let r: Rect = rect
+            @unsafe : return SDL_SetSurfaceClipRect(h, &r)
+        }
+        @unsafe : return SDL_SetSurfaceClipRect(h, null)
+    }
+
+    /// Returns the clipping rectangle of this surface.
+    + fn clip_rect() Rect {
+        let h = this.handle ?? return Rect{}
+        let r = Rect{}
+        @unsafe : SDL_GetSurfaceClipRect(h, &r)
+        return r
     }
 
     /// Locks the surface for direct zero-copy CPU pixel access.

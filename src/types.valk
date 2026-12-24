@@ -134,6 +134,85 @@ struct SdlDialogFileFilter {
     pattern: ?cstring (null)
 }
 
+// C-ABI struct matching SDL_Locale.
+struct SdlLocale {
+    language: ?cstring (null)
+    country: ?cstring (null)
+}
+
+// C-ABI struct matching SDL_MessageBoxButtonData.
+struct SdlMessageBoxButtonData {
+    flags: u32 (0)
+    button_id: i32 (0)
+    text: ?cstring (null)
+}
+
+// C-ABI struct matching SDL_MessageBoxData.
+struct SdlMessageBoxData {
+    flags: u32 (0)
+    _pad1: u32 (0)
+    window: ?ptr (null)
+    title: ?cstring (null)
+    message: ?cstring (null)
+    numbuttons: i32 (0)
+    _pad2: i32 (0)
+    buttons: ?*[SdlMessageBoxButtonData] (null)
+    color_scheme: ?ptr (null)
+}
+
+/// Power/battery state snapshot returned by `get_power_info()`.
++ struct PowerInfo {
+    + state: PowerState (.unknown)
+    + seconds: i32 (-1)
+    + percent: i32 (-1)
+}
+
+/// User locale entry returned by `get_preferred_locales()`.
++ struct Locale {
+    + language: String ("")
+    + country: ?String (null)
+}
+
+/// Button definition for `show_message_box()`.
++ struct MessageBoxButton {
+    + flags: u32 (0)
+    + button_id: i32 (0)
+    + text: String ("")
+}
+
+/// Active touch finger state (`SDL_Finger`).
++ struct Finger {
+    + id: u64 (0)
+    + x: f32 (0)
+    + y: f32 (0)
+    + pressure: f32 (0)
+    _pad: u32 (0)
+}
+
+/// Gamepad touchpad finger snapshot returned by `Gamepad.get_touchpad_finger()`.
++ struct TouchpadFingerState {
+    + down: bool (false)
+    + x: f32 (0)
+    + y: f32 (0)
+    + pressure: f32 (0)
+}
+
+/// Camera stream format specification (`SDL_CameraSpec`).
++ struct CameraSpec {
+    + format: u32 (0)
+    + colorspace: u32 (0)
+    + width: i32 (0)
+    + height: i32 (0)
+    + framerate_numerator: i32 (0)
+    + framerate_denominator: i32 (0)
+}
+
+/// Loaded WAV audio buffer returned by `load_wav()` / `load_wav_bytes()`.
++ struct WavData {
+    + spec: AudioSpec (.{})
+    + data: &[u8] (.{})
+}
+
 /// Audio stream format specification (`SDL_AudioSpec`).
 + struct AudioSpec {
     + format: u32 (AUDIO_F32)
@@ -244,6 +323,13 @@ struct SdlDialogFileFilter {
         if isset(p) : return p.to_string()
         return ""
     }
+
+    /// Zero-copy UTF-8 byte view of the text payload (valid until the next event pump).
+    + fn text_bytes() local &[u8] {
+        let p = this.text_ptr
+        if !isset(p) : return [u8]{}
+        @unsafe : return [u8]{ owner: null, data: p.@cast(*[u8]), length: p.length() }
+    }
 }
 
 /// IME text composition event (`SDL_TextEditingEvent`).
@@ -265,6 +351,13 @@ struct SdlDialogFileFilter {
         let p = this.text_ptr
         if isset(p) : return p.to_string()
         return ""
+    }
+
+    /// Zero-copy UTF-8 byte view of the composition text (valid until the next event pump).
+    + fn text_bytes() local &[u8] {
+        let p = this.text_ptr
+        if !isset(p) : return [u8]{}
+        @unsafe : return [u8]{ owner: null, data: p.@cast(*[u8]), length: p.length() }
     }
 }
 
@@ -290,11 +383,25 @@ struct SdlDialogFileFilter {
         return ""
     }
 
+    /// Zero-copy UTF-8 byte view of the drop source (valid until the next event pump).
+    + fn source_bytes() local &[u8] {
+        let p = this.source_ptr
+        if !isset(p) : return [u8]{}
+        @unsafe : return [u8]{ owner: null, data: p.@cast(*[u8]), length: p.length() }
+    }
+
     /// Copies the dropped file path or text payload into a managed Valk `String`.
     + get data: String {
         let p = this.data_ptr
         if isset(p) : return p.to_string()
         return ""
+    }
+
+    /// Zero-copy UTF-8 byte view of the dropped path or text (valid until the next event pump).
+    + fn data_bytes() local &[u8] {
+        let p = this.data_ptr
+        if !isset(p) : return [u8]{}
+        @unsafe : return [u8]{ owner: null, data: p.@cast(*[u8]), length: p.length() }
     }
 }
 
@@ -356,6 +463,184 @@ struct SdlDialogFileFilter {
     _pad3: u8 (0)
 }
 
+/// Touch finger press/motion/release event (`SDL_TouchFingerEvent`).
++ struct TouchFingerEvent {
+    + type: u32 (0)
+    reserved: u32 (0)
+    + timestamp: u64 (0)
+    + touch_id: u64 (0)
+    + finger_id: u64 (0)
+    + x: f32 (0)
+    + y: f32 (0)
+    + dx: f32 (0)
+    + dy: f32 (0)
+    + pressure: f32 (0)
+    + window_id: u32 (0)
+}
+
+/// Physical sensor update event (`SDL_SensorEvent`).
++ struct SensorEvent {
+    + type: u32 (0)
+    reserved: u32 (0)
+    + timestamp: u64 (0)
+    + which: u32 (0)
+    + data: [f32 x 6] (.{ 0 ... })
+    _pad: u32 (0)
+    + sensor_timestamp: u64 (0)
+}
+
+/// Gamepad touchpad finger event (`SDL_GamepadTouchpadEvent`).
++ struct GamepadTouchpadEvent {
+    + type: u32 (0)
+    reserved: u32 (0)
+    + timestamp: u64 (0)
+    + which: u32 (0)
+    + touchpad: i32 (0)
+    + finger: i32 (0)
+    + x: f32 (0)
+    + y: f32 (0)
+    + pressure: f32 (0)
+}
+
+/// Gamepad sensor update event (`SDL_GamepadSensorEvent`).
++ struct GamepadSensorEvent {
+    + type: u32 (0)
+    reserved: u32 (0)
+    + timestamp: u64 (0)
+    + which: u32 (0)
+    + sensor: i32 (0)
+    + data: [f32 x 3] (.{ 0 ... })
+    _pad: u32 (0)
+    + sensor_timestamp: u64 (0)
+}
+
+/// Joystick axis motion event (`SDL_JoyAxisEvent`).
++ struct JoyAxisEvent {
+    + type: u32 (0)
+    reserved: u32 (0)
+    + timestamp: u64 (0)
+    + which: u32 (0)
+    + axis: u8 (0)
+    _pad1: u8 (0)
+    _pad2: u8 (0)
+    _pad3: u8 (0)
+    + value: i16 (0)
+    _pad4: u16 (0)
+    _pad5: u32 (0)
+}
+
+/// Joystick trackball motion event (`SDL_JoyBallEvent`).
++ struct JoyBallEvent {
+    + type: u32 (0)
+    reserved: u32 (0)
+    + timestamp: u64 (0)
+    + which: u32 (0)
+    + ball: u8 (0)
+    _pad1: u8 (0)
+    _pad2: u8 (0)
+    _pad3: u8 (0)
+    + xrel: i16 (0)
+    + yrel: i16 (0)
+    _pad4: u32 (0)
+}
+
+/// Joystick hat switch change event (`SDL_JoyHatEvent`).
++ struct JoyHatEvent {
+    + type: u32 (0)
+    reserved: u32 (0)
+    + timestamp: u64 (0)
+    + which: u32 (0)
+    + hat: u8 (0)
+    + value: u8 (0)
+    _pad1: u8 (0)
+    _pad2: u8 (0)
+}
+
+/// Joystick button press/release event (`SDL_JoyButtonEvent`).
++ struct JoyButtonEvent {
+    + type: u32 (0)
+    reserved: u32 (0)
+    + timestamp: u64 (0)
+    + which: u32 (0)
+    + button: u8 (0)
+    + down: bool (false)
+    _pad1: u8 (0)
+    _pad2: u8 (0)
+}
+
+/// Joystick hotplug/update event (`SDL_JoyDeviceEvent`).
++ struct JoyDeviceEvent {
+    + type: u32 (0)
+    reserved: u32 (0)
+    + timestamp: u64 (0)
+    + which: u32 (0)
+    _pad: u32 (0)
+}
+
+/// Joystick battery update event (`SDL_JoyBatteryEvent`).
++ struct JoyBatteryEvent {
+    + type: u32 (0)
+    reserved: u32 (0)
+    + timestamp: u64 (0)
+    + which: u32 (0)
+    + state: i32 (0)
+    + percent: i32 (0)
+    _pad: u32 (0)
+}
+
+/// Clipboard contents updated event (`SDL_ClipboardEvent`).
++ struct ClipboardEvent {
+    + type: u32 (0)
+    reserved: u32 (0)
+    + timestamp: u64 (0)
+    + owner: bool (false)
+    _pad1: u8 (0)
+    _pad2: u8 (0)
+    _pad3: u8 (0)
+    + num_mime_types: i32 (0)
+    mime_types_ptr: ?*[?cstring] (null)
+
+    /// Copies the offered clipboard MIME types into a managed array.
+    + fn mime_types() Array[String] {
+        let out = Array[String]{}
+        let ptrs = this.mime_types_ptr ?? return out
+        let i: i32 = 0
+        while i < this.num_mime_types {
+            let p = { @unsafe : <- ptrs[i.to(uint)] }
+            if isset(p) : out.append(p.to_string())
+            i++
+        }
+        return out
+    }
+}
+
+/// Camera device hotplug/permission event (`SDL_CameraDeviceEvent`).
++ struct CameraDeviceEvent {
+    + type: u32 (0)
+    reserved: u32 (0)
+    + timestamp: u64 (0)
+    + which: u32 (0)
+    _pad: u32 (0)
+}
+
+/// Keyboard device hotplug event (`SDL_KeyboardDeviceEvent`).
++ struct KeyboardDeviceEvent {
+    + type: u32 (0)
+    reserved: u32 (0)
+    + timestamp: u64 (0)
+    + which: u32 (0)
+    _pad: u32 (0)
+}
+
+/// Mouse device hotplug event (`SDL_MouseDeviceEvent`).
++ struct MouseDeviceEvent {
+    + type: u32 (0)
+    reserved: u32 (0)
+    + timestamp: u64 (0)
+    + which: u32 (0)
+    _pad: u32 (0)
+}
+
 /// 128-byte, 8-byte-aligned event union buffer matching `SDL_Event`.
 ///
 /// Prefer the type-checked `as_*()` optional extractors (e.g. `ev.as_key()`, `ev.as_text()`).
@@ -393,6 +678,11 @@ struct SdlDialogFileFilter {
         @unsafe : return (&this.raw).@cast(*[u32])[0]
     }
 
+    /// Returns the event timestamp in nanoseconds (`common.timestamp`).
+    + get timestamp: u64 {
+        return this.raw[1]
+    }
+
     /// Returns the `DisplayEvent` payload if this is a display event, else `null`.
     + fn as_display() ?DisplayEvent {
         let t = this.type
@@ -403,7 +693,7 @@ struct SdlDialogFileFilter {
     /// Returns the `WindowEvent` payload if this is a window event, else `null`.
     + fn as_window() ?WindowEvent {
         let t = this.type
-        if t < EVENT_WINDOW_SHOWN || t > 0x21a : return null
+        if t < EVENT_WINDOW_SHOWN || t > EVENT_WINDOW_HDR_STATE_CHANGED : return null
         @unsafe : return (&this.raw).@cast(*[WindowEvent])[0]
     }
 
@@ -488,6 +778,97 @@ struct SdlDialogFileFilter {
         @unsafe : return (&this.raw).@cast(*[AudioDeviceEvent])[0]
     }
 
+    /// Returns the `TouchFingerEvent` payload if this is a touch finger event, else `null`.
+    + fn as_touch_finger() ?TouchFingerEvent {
+        let t = this.type
+        if t < EVENT_FINGER_DOWN || t > EVENT_FINGER_CANCELED : return null
+        @unsafe : return (&this.raw).@cast(*[TouchFingerEvent])[0]
+    }
+
+    /// Returns the `SensorEvent` payload if this is `EVENT_SENSOR_UPDATE`, else `null`.
+    + fn as_sensor() ?SensorEvent {
+        if this.type != EVENT_SENSOR_UPDATE : return null
+        @unsafe : return (&this.raw).@cast(*[SensorEvent])[0]
+    }
+
+    /// Returns the `GamepadTouchpadEvent` payload if this is a gamepad touchpad event, else `null`.
+    + fn as_gamepad_touchpad() ?GamepadTouchpadEvent {
+        let t = this.type
+        if t < EVENT_GAMEPAD_TOUCHPAD_DOWN || t > EVENT_GAMEPAD_TOUCHPAD_UP : return null
+        @unsafe : return (&this.raw).@cast(*[GamepadTouchpadEvent])[0]
+    }
+
+    /// Returns the `GamepadSensorEvent` payload if this is `EVENT_GAMEPAD_SENSOR_UPDATE`, else `null`.
+    + fn as_gamepad_sensor() ?GamepadSensorEvent {
+        if this.type != EVENT_GAMEPAD_SENSOR_UPDATE : return null
+        @unsafe : return (&this.raw).@cast(*[GamepadSensorEvent])[0]
+    }
+
+    /// Returns the `JoyAxisEvent` payload if this is `EVENT_JOYSTICK_AXIS_MOTION`, else `null`.
+    + fn as_joy_axis() ?JoyAxisEvent {
+        if this.type != EVENT_JOYSTICK_AXIS_MOTION : return null
+        @unsafe : return (&this.raw).@cast(*[JoyAxisEvent])[0]
+    }
+
+    /// Returns the `JoyBallEvent` payload if this is `EVENT_JOYSTICK_BALL_MOTION`, else `null`.
+    + fn as_joy_ball() ?JoyBallEvent {
+        if this.type != EVENT_JOYSTICK_BALL_MOTION : return null
+        @unsafe : return (&this.raw).@cast(*[JoyBallEvent])[0]
+    }
+
+    /// Returns the `JoyHatEvent` payload if this is `EVENT_JOYSTICK_HAT_MOTION`, else `null`.
+    + fn as_joy_hat() ?JoyHatEvent {
+        if this.type != EVENT_JOYSTICK_HAT_MOTION : return null
+        @unsafe : return (&this.raw).@cast(*[JoyHatEvent])[0]
+    }
+
+    /// Returns the `JoyButtonEvent` payload if this is a joystick button event, else `null`.
+    + fn as_joy_button() ?JoyButtonEvent {
+        let t = this.type
+        if t != EVENT_JOYSTICK_BUTTON_DOWN && t != EVENT_JOYSTICK_BUTTON_UP : return null
+        @unsafe : return (&this.raw).@cast(*[JoyButtonEvent])[0]
+    }
+
+    /// Returns the `JoyDeviceEvent` payload if this is a joystick device event, else `null`.
+    + fn as_joy_device() ?JoyDeviceEvent {
+        let t = this.type
+        if t != EVENT_JOYSTICK_ADDED && t != EVENT_JOYSTICK_REMOVED && t != EVENT_JOYSTICK_UPDATE_COMPLETE : return null
+        @unsafe : return (&this.raw).@cast(*[JoyDeviceEvent])[0]
+    }
+
+    /// Returns the `JoyBatteryEvent` payload if this is `EVENT_JOYSTICK_BATTERY_UPDATED`, else `null`.
+    + fn as_joy_battery() ?JoyBatteryEvent {
+        if this.type != EVENT_JOYSTICK_BATTERY_UPDATED : return null
+        @unsafe : return (&this.raw).@cast(*[JoyBatteryEvent])[0]
+    }
+
+    /// Returns the `ClipboardEvent` payload if this is `EVENT_CLIPBOARD_UPDATE`, else `null`.
+    + fn as_clipboard() ?ClipboardEvent {
+        if this.type != EVENT_CLIPBOARD_UPDATE : return null
+        @unsafe : return (&this.raw).@cast(*[ClipboardEvent])[0]
+    }
+
+    /// Returns the `CameraDeviceEvent` payload if this is a camera device event, else `null`.
+    + fn as_camera_device() ?CameraDeviceEvent {
+        let t = this.type
+        if t < EVENT_CAMERA_DEVICE_ADDED || t > EVENT_CAMERA_DEVICE_DENIED : return null
+        @unsafe : return (&this.raw).@cast(*[CameraDeviceEvent])[0]
+    }
+
+    /// Returns the `KeyboardDeviceEvent` payload if this is a keyboard device event, else `null`.
+    + fn as_keyboard_device() ?KeyboardDeviceEvent {
+        let t = this.type
+        if t != EVENT_KEYBOARD_ADDED && t != EVENT_KEYBOARD_REMOVED : return null
+        @unsafe : return (&this.raw).@cast(*[KeyboardDeviceEvent])[0]
+    }
+
+    /// Returns the `MouseDeviceEvent` payload if this is a mouse device event, else `null`.
+    + fn as_mouse_device() ?MouseDeviceEvent {
+        let t = this.type
+        if t != EVENT_MOUSE_ADDED && t != EVENT_MOUSE_REMOVED : return null
+        @unsafe : return (&this.raw).@cast(*[MouseDeviceEvent])[0]
+    }
+
     /// Interprets this event as a `DisplayEvent`.
     + fn display() DisplayEvent {
         return this.as_display() ?? DisplayEvent{}
@@ -556,5 +937,30 @@ struct SdlDialogFileFilter {
     /// Interprets this event as an `AudioDeviceEvent`. Returns an empty event on type mismatch.
     + fn audio_device() AudioDeviceEvent {
         return this.as_audio_device() ?? AudioDeviceEvent{}
+    }
+
+    /// Interprets this event as a `TouchFingerEvent`. Returns an empty event on type mismatch.
+    + fn touch_finger() TouchFingerEvent {
+        return this.as_touch_finger() ?? TouchFingerEvent{}
+    }
+
+    /// Interprets this event as a `SensorEvent`. Returns an empty event on type mismatch.
+    + fn sensor() SensorEvent {
+        return this.as_sensor() ?? SensorEvent{}
+    }
+
+    /// Interprets this event as a `GamepadTouchpadEvent`. Returns an empty event on type mismatch.
+    + fn gamepad_touchpad() GamepadTouchpadEvent {
+        return this.as_gamepad_touchpad() ?? GamepadTouchpadEvent{}
+    }
+
+    /// Interprets this event as a `GamepadSensorEvent`. Returns an empty event on type mismatch.
+    + fn gamepad_sensor() GamepadSensorEvent {
+        return this.as_gamepad_sensor() ?? GamepadSensorEvent{}
+    }
+
+    /// Interprets this event as a `ClipboardEvent`. Returns an empty event on type mismatch.
+    + fn clipboard() ClipboardEvent {
+        return this.as_clipboard() ?? ClipboardEvent{}
     }
 }

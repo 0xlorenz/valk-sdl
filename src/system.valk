@@ -1,0 +1,704 @@
+// Platform, CPU, Power, Locale, Filesystem, Properties, Storage, Touch, and Camera wrappers.
+
+// Zero-alloc C-string bridge for short byte slices (< 512 bytes) with heap fallback.
+fn with_cstr[R](s: local &[u8], f: local fn(?cstring)(R)) R {
+    if s.length < 512 {
+        let buf: [u8 x 512] = .{ 0 ... }
+        if s.length > 0 : @memcpy(s.data, (&buf[0]).@cast(ptr), s.length)
+        return f((&buf[0]).@cast(?cstring))
+    }
+    let owned = { @unsafe : <- String.copy_from_ptr(s.data, s.length) }
+    @unsafe : return f(owned.data_cstring)
+}
+
+fn with_cstr_void(s: local &[u8], f: local fn(?cstring)()) {
+    if s.length < 512 {
+        let buf: [u8 x 512] = .{ 0 ... }
+        if s.length > 0 : @memcpy(s.data, (&buf[0]).@cast(ptr), s.length)
+        f((&buf[0]).@cast(?cstring))
+        return
+    }
+    let owned = { @unsafe : <- String.copy_from_ptr(s.data, s.length) }
+    @unsafe : f(owned.data_cstring)
+}
+
+fn power_state_from_i32(raw: i32) PowerState {
+    if raw == -1 : return .error
+    if raw == 1 : return .on_battery
+    if raw == 2 : return .no_battery
+    if raw == 3 : return .charging
+    if raw == 4 : return .charged
+    return .unknown
+}
+
+fn orientation_from_i32(raw: i32) DisplayOrientation {
+    if raw == 1 : return .landscape
+    if raw == 2 : return .landscape_flipped
+    if raw == 3 : return .portrait
+    if raw == 4 : return .portrait_flipped
+    return .unknown
+}
+
+fn progress_state_from_i32(raw: i32) ProgressState {
+    if raw == 0 : return .none
+    if raw == 1 : return .indeterminate
+    if raw == 2 : return .normal
+    if raw == 3 : return .paused
+    if raw == 4 : return .error
+    return .invalid
+}
+
+fn touch_device_type_from_i32(raw: i32) TouchDeviceType {
+    if raw == 0 : return .direct
+    if raw == 1 : return .indirect_absolute
+    if raw == 2 : return .indirect_relative
+    return .invalid
+}
+
+fn sensor_type_from_i32(raw: i32) SensorType {
+    if raw == 0 : return .unknown
+    if raw == 1 : return .accel
+    if raw == 2 : return .gyro
+    if raw == 3 : return .accel_l
+    if raw == 4 : return .gyro_l
+    if raw == 5 : return .accel_r
+    if raw == 6 : return .gyro_r
+    return .invalid
+}
+
+fn gamepad_type_from_i32(raw: i32) GamepadType {
+    if raw == 1 : return .standard
+    if raw == 2 : return .xbox360
+    if raw == 3 : return .xboxone
+    if raw == 4 : return .ps3
+    if raw == 5 : return .ps4
+    if raw == 6 : return .ps5
+    if raw == 7 : return .nintendo_switch_pro
+    if raw == 8 : return .nintendo_switch_joycon_left
+    if raw == 9 : return .nintendo_switch_joycon_right
+    if raw == 10 : return .nintendo_switch_joycon_pair
+    if raw == 11 : return .gamecube
+    return .unknown
+}
+
+fn scale_mode_from_i32(raw: i32) ScaleMode {
+    if raw == 1 : return .linear
+    if raw == 2 : return .pixelart
+    return .nearest
+}
+
+fn logical_presentation_from_i32(raw: i32) LogicalPresentation {
+    if raw == 1 : return .stretch
+    if raw == 2 : return .letterbox
+    if raw == 3 : return .overscan
+    if raw == 4 : return .integer_scale
+    return .disabled
+}
+
+fn camera_position_from_i32(raw: i32) CameraPosition {
+    if raw == 1 : return .front_facing
+    if raw == 2 : return .back_facing
+    return .unknown
+}
+
+fn camera_permission_from_i32(raw: i32) CameraPermission {
+    if raw == -1 : return .denied
+    if raw == 1 : return .approved
+    return .pending
+}
+
+// Platform, CPU, Power, Locale, Filesystem
+
+/// Returns the operating system platform name (e.g. `"Linux"`, `"Windows"`, `"macOS"`).
++ fn get_platform() String {
+    let p = SDL_GetPlatform()
+    if isset(p) : return p.to_string()
+    return ""
+}
+
+/// Returns the number of logical CPU cores available on the system.
++ fn get_num_logical_cpu_cores() i32 {
+    return SDL_GetNumLogicalCPUCores()
+}
+
+/// Returns the L1 CPU cache line size in bytes.
++ fn get_cpu_cache_line_size() i32 {
+    return SDL_GetCPUCacheLineSize()
+}
+
+/// Returns the total system RAM in megabytes (MiB).
++ fn get_system_ram() i32 {
+    return SDL_GetSystemRAM()
+}
+
+/// Returns the alignment in bytes required for SIMD allocations on this CPU.
++ fn get_simd_alignment() uint {
+    return SDL_GetSIMDAlignment()
+}
+
+/// Returns the current system battery and power state.
++ fn get_power_info() PowerInfo {
+    let seconds: i32 = -1
+    let percent: i32 = -1
+    let raw = SDL_GetPowerInfo(&seconds, &percent)
+    return PowerInfo{ state: power_state_from_i32(raw), seconds: seconds, percent: percent }
+}
+
+/// Returns the user's preferred locales ordered by priority.
++ fn get_preferred_locales() Array[Locale] {
+    let out = Array[Locale]{}
+    let count: i32 = 0
+    let list = SDL_GetPreferredLocales(&count)
+    if !isset(list) : return out
+    let i: i32 = 0
+    while i < count {
+        let lp = { @unsafe : <- list[i.to(uint)] }
+        if isset(lp) {
+            let loc = { @unsafe : <- lp.@cast(*[SdlLocale])[0] }
+            let l_lang = loc.language
+            let l_country = loc.country
+            let lang = isset(l_lang) ? l_lang.to_string() : ""
+            let country: ?String = isset(l_country) ? l_country.to_string() : null
+            out.append(Locale{ language: lang, country: country })
+        }
+        i++
+    }
+    @unsafe : SDL_free(list.@cast(?ptr))
+    return out
+}
+
+/// Returns the directory containing the running application executable (ends with path separator), or `""`.
++ fn get_base_path() String {
+    let p = SDL_GetBasePath()
+    if isset(p) : return p.to_string()
+    return ""
+}
+
+/// Returns the writable OS-appropriate user preferences/save directory for `(org, app)`, creating it if needed.
++ fn get_pref_path(org: local &[u8], app: local &[u8]) String {
+    return with_cstr(org, fn(corg: ?cstring) String {
+        return with_cstr(app, fn(capp: ?cstring) String {
+            let p = SDL_GetPrefPath(corg, capp)
+            if !isset(p) : return ""
+            let s = p.to_string()
+            @unsafe : SDL_free(p.@cast(?ptr))
+            return s
+        })
+    })
+}
+
+/// Returns the path to a standard OS user folder (`Folder.home`, `.documents`, `.downloads`, etc.), or `""`.
++ fn get_user_folder(folder: Folder) String {
+    let p = SDL_GetUserFolder(folder.to(i32))
+    if isset(p) : return p.to_string()
+    return ""
+}
+
+// Properties
+
+/// A typed SDL3 property group (`SDL_PropertiesID`). Call `destroy()` when done.
++ class Properties {
+    prop_id: u32 (0)
+    owned: bool (true)
+
+    /// Creates a new empty property group.
+    + static fn create() Properties !SdlError {
+        let id = SDL_CreateProperties()
+        if id == 0 : throw .failed(get_error())
+        return Properties{ prop_id: id, owned: true }
+    }
+
+    /// Returns a non-owning wrapper around SDL3's global property group.
+    + static fn global_properties() Properties {
+        return Properties{ prop_id: SDL_GetGlobalProperties(), owned: false }
+    }
+
+    /// Returns the raw `SDL_PropertiesID`, or `0` if destroyed.
+    + fn id() u32 { return this.prop_id }
+    /// Returns `true` if this property group ID is valid.
+    + get is_valid: bool { return this.prop_id != 0 }
+
+    /// Sets a string property value.
+    + fn set_string(name: local &[u8], value: ?local &[u8]) bool {
+        if this.prop_id == 0 : return false
+        let pid = this.prop_id
+        return with_cstr(name, fn(cname: ?cstring) bool {
+            if !isset(value) {
+                return SDL_SetStringProperty(pid, cname, null)
+            }
+            return with_cstr(value, fn(cval: ?cstring) bool {
+                return SDL_SetStringProperty(pid, cname, cval)
+            })
+        })
+    }
+
+    /// Returns a string property value, or `default_value` if unset.
+    + fn get_string(name: local &[u8], default_value: String ("")) String {
+        if this.prop_id == 0 : return default_value
+        let pid = this.prop_id
+        return with_cstr(name, fn(cname: ?cstring) String {
+            let p = { @unsafe : <- SDL_GetStringProperty(pid, cname, default_value.data_cstring) }
+            if isset(p) : return p.to_string()
+            return default_value
+        })
+    }
+
+    /// Sets a 64-bit integer property value.
+    + fn set_number(name: local &[u8], value: i64) bool {
+        if this.prop_id == 0 : return false
+        let pid = this.prop_id
+        return with_cstr(name, fn(cname: ?cstring) bool {
+            return SDL_SetNumberProperty(pid, cname, value)
+        })
+    }
+
+    /// Returns a 64-bit integer property value, or `default_value` if unset.
+    + fn get_number(name: local &[u8], default_value: i64 (0)) i64 {
+        if this.prop_id == 0 : return default_value
+        let pid = this.prop_id
+        return with_cstr(name, fn(cname: ?cstring) i64 {
+            return SDL_GetNumberProperty(pid, cname, default_value)
+        })
+    }
+
+    /// Sets a 32-bit floating-point property value.
+    + fn set_float(name: local &[u8], value: f32) bool {
+        if this.prop_id == 0 : return false
+        let pid = this.prop_id
+        return with_cstr(name, fn(cname: ?cstring) bool {
+            return SDL_SetFloatProperty(pid, cname, value)
+        })
+    }
+
+    /// Returns a 32-bit floating-point property value, or `default_value` if unset.
+    + fn get_float(name: local &[u8], default_value: f32 (0.0)) f32 {
+        if this.prop_id == 0 : return default_value
+        let pid = this.prop_id
+        return with_cstr(name, fn(cname: ?cstring) f32 {
+            return SDL_GetFloatProperty(pid, cname, default_value)
+        })
+    }
+
+    /// Sets a boolean property value.
+    + fn set_boolean(name: local &[u8], value: bool) bool {
+        if this.prop_id == 0 : return false
+        let pid = this.prop_id
+        return with_cstr(name, fn(cname: ?cstring) bool {
+            return SDL_SetBooleanProperty(pid, cname, value)
+        })
+    }
+
+    /// Returns a boolean property value, or `default_value` if unset.
+    + fn get_boolean(name: local &[u8], default_value: bool (false)) bool {
+        if this.prop_id == 0 : return default_value
+        let pid = this.prop_id
+        return with_cstr(name, fn(cname: ?cstring) bool {
+            return SDL_GetBooleanProperty(pid, cname, default_value)
+        })
+    }
+
+    /// Sets a raw pointer property value (for FFI / native handles).
+    + fn set_pointer(name: local &[u8], value: ?ptr) bool {
+        if this.prop_id == 0 : return false
+        let pid = this.prop_id
+        return with_cstr(name, fn(cname: ?cstring) bool {
+            @unsafe : return SDL_SetPointerProperty(pid, cname, value)
+        })
+    }
+
+    /// Returns a raw pointer property value, or `default_value` if unset.
+    + fn get_pointer(name: local &[u8], default_value: ?ptr (null)) ?ptr {
+        if this.prop_id == 0 : return default_value
+        let pid = this.prop_id
+        return with_cstr(name, fn(cname: ?cstring) ?ptr {
+            @unsafe : return SDL_GetPointerProperty(pid, cname, default_value)
+        })
+    }
+
+    /// Returns `true` if `name` exists in this property group.
+    + fn has(name: local &[u8]) bool {
+        if this.prop_id == 0 : return false
+        let pid = this.prop_id
+        return with_cstr(name, fn(cname: ?cstring) bool {
+            return SDL_HasProperty(pid, cname)
+        })
+    }
+
+    /// Removes `name` from this property group.
+    + fn clear(name: local &[u8]) bool {
+        if this.prop_id == 0 : return false
+        let pid = this.prop_id
+        return with_cstr(name, fn(cname: ?cstring) bool {
+            return SDL_ClearProperty(pid, cname)
+        })
+    }
+
+    /// Destroys this property group if owned. Safe to call multiple times.
+    + fn destroy() {
+        if this.prop_id != 0 {
+            if this.owned : SDL_DestroyProperties(this.prop_id)
+            this.prop_id = 0
+        }
+    }
+}
+
+// Storage
+
+/// Abstract SDL3 title, user, or filesystem storage container (`SDL_Storage`). Call `close()` when done.
++ class Storage {
+    handle: ?ptr (null)
+
+    /// Opens read-only application title/asset storage (optionally overridden by `override_path`).
+    + static fn open_title(override_path: ?local &[u8] (null), props: ?Properties (null)) Storage !SdlError {
+        let pid: u32 = isset(props) ? props.id() : 0
+        let h: ?ptr = null
+        if isset(override_path) {
+            h = with_cstr(override_path, fn(cpath: ?cstring) ?ptr {
+                return SDL_OpenTitleStorage(cpath, pid)
+            })
+        } else {
+            h = SDL_OpenTitleStorage(null, pid)
+        }
+        if !isset(h) : throw .failed(get_error())
+        return Storage{ handle: h }
+    }
+
+    /// Opens writable user save-data storage for `(org, app)`.
+    + static fn open_user(org: local &[u8], app: local &[u8], props: ?Properties (null)) Storage !SdlError {
+        let pid: u32 = isset(props) ? props.id() : 0
+        let h = with_cstr(org, fn(corg: ?cstring) ?ptr {
+            return with_cstr(app, fn(capp: ?cstring) ?ptr {
+                return SDL_OpenUserStorage(corg, capp, pid)
+            })
+        })
+        if !isset(h) : throw .failed(get_error())
+        return Storage{ handle: h }
+    }
+
+    /// Opens a local filesystem directory as an `Storage` container.
+    + static fn open_file(path: local &[u8]) Storage !SdlError {
+        let h = with_cstr(path, fn(cpath: ?cstring) ?ptr {
+            return SDL_OpenFileStorage(cpath)
+        })
+        if !isset(h) : throw .failed(get_error())
+        return Storage{ handle: h }
+    }
+
+    /// Returns the raw `SDL_Storage*` pointer, or `null` if closed.
+    + fn raw_handle() ?ptr { return this.handle }
+    /// Returns `true` if this storage handle is open.
+    + get is_valid: bool { return isset(this.handle) }
+
+    /// Returns `true` when the storage container is ready for I/O.
+    + fn ready() bool {
+        let h = this.handle ?? return false
+        @unsafe : return SDL_StorageReady(h)
+    }
+
+    /// Returns the byte length of `path` within storage, or `null` if not found.
+    + fn file_size(path: local &[u8]) ?u64 {
+        let h = this.handle ?? return null
+        return with_cstr(path, fn(cpath: ?cstring) ?u64 {
+            let len: u64 = 0
+            let ok = { @unsafe : <- SDL_GetStorageFileSize(h, cpath, &len) }
+            if !ok : return null
+            return len
+        })
+    }
+
+    /// Reads the file at `path` directly into `out`. Throws `SdlError` if the file is missing or `out` is too small.
+    + fn read_file_into(path: local &[u8], out: local mut &[u8]) uint !SdlError {
+        let h = this.handle ?? throw .failed("storage is closed")
+        let size = this.file_size(path) ?? throw .failed(get_error())
+        if size > out.length.to(u64) : throw .failed("output buffer too small for storage file")
+        if size == 0 : return 0
+        let ok = with_cstr(path, fn(cpath: ?cstring) bool {
+            @unsafe : return SDL_ReadStorageFile(h, cpath, out.data, size)
+        })
+        if !ok : throw .failed(get_error())
+        return size.to(uint)
+    }
+
+    /// Reads the entire file at `path` into a newly allocated byte slice.
+    + fn read_file(path: local &[u8]) &[u8] !SdlError {
+        let h = this.handle ?? throw .failed("storage is closed")
+        let size = this.file_size(path) ?? throw .failed(get_error())
+        if size > uint.$max.to(u64) : throw .failed("storage file size overflows uint")
+        let buf = [u8]{ 0 x size.to(uint) }
+        if size > 0 {
+            let ok = with_cstr(path, fn(cpath: ?cstring) bool {
+                @unsafe : return SDL_ReadStorageFile(h, cpath, buf.data, size)
+            })
+            if !ok : throw .failed(get_error())
+        }
+        return buf
+    }
+
+    /// Writes `data` synchronously to `path` within storage.
+    + fn write_file(path: local &[u8], data: local &[u8]) bool {
+        let h = this.handle ?? return false
+        return with_cstr(path, fn(cpath: ?cstring) bool {
+            @unsafe : return SDL_WriteStorageFile(h, cpath, data.data, data.length.to(u64))
+        })
+    }
+
+    /// Creates a directory at `path` within writable storage.
+    + fn create_directory(path: local &[u8]) bool {
+        let h = this.handle ?? return false
+        return with_cstr(path, fn(cpath: ?cstring) bool {
+            @unsafe : return SDL_CreateStorageDirectory(h, cpath)
+        })
+    }
+
+    /// Removes a file or empty directory at `path`.
+    + fn remove_path(path: local &[u8]) bool {
+        let h = this.handle ?? return false
+        return with_cstr(path, fn(cpath: ?cstring) bool {
+            @unsafe : return SDL_RemoveStoragePath(h, cpath)
+        })
+    }
+
+    /// Renames `old_path` to `new_path`.
+    + fn rename_path(old_path: local &[u8], new_path: local &[u8]) bool {
+        let h = this.handle ?? return false
+        return with_cstr(old_path, fn(cold: ?cstring) bool {
+            return with_cstr(new_path, fn(cnew: ?cstring) bool {
+                @unsafe : return SDL_RenameStoragePath(h, cold, cnew)
+            })
+        })
+    }
+
+    /// Copies a file from `old_path` to `new_path`.
+    + fn copy_file(old_path: local &[u8], new_path: local &[u8]) bool {
+        let h = this.handle ?? return false
+        return with_cstr(old_path, fn(cold: ?cstring) bool {
+            return with_cstr(new_path, fn(cnew: ?cstring) bool {
+                @unsafe : return SDL_CopyStorageFile(h, cold, cnew)
+            })
+        })
+    }
+
+    /// Returns the estimated free bytes remaining in storage.
+    + fn space_remaining() u64 {
+        let h = this.handle ?? return 0
+        @unsafe : return SDL_GetStorageSpaceRemaining(h)
+    }
+
+    /// Closes the storage container. Safe to call multiple times.
+    + fn close() bool {
+        let h = this.handle ?? return true
+        this.handle = null
+        @unsafe : return SDL_CloseStorage(h)
+    }
+
+    /// Alias for `close()`.
+    + fn destroy() {
+        let _ = this.close()
+    }
+}
+
+// Touch Devices
+
+/// Returns the touch device IDs of all registered touch devices.
++ fn get_touch_devices() Array[u64] {
+    let out = Array[u64]{}
+    let count: i32 = 0
+    let ids = SDL_GetTouchDevices(&count)
+    if !isset(ids) : return out
+    let i: i32 = 0
+    while i < count {
+        @unsafe : out.append(ids[i.to(uint)])
+        i++
+    }
+    @unsafe : SDL_free(ids.@cast(?ptr))
+    return out
+}
+
+/// Returns the human-readable name of touch device `touch_id`, or `""` if unknown.
++ fn get_touch_device_name(touch_id: u64) String {
+    let p = SDL_GetTouchDeviceName(touch_id)
+    if isset(p) : return p.to_string()
+    return ""
+}
+
+/// Returns the type classification of touch device `touch_id`.
++ fn get_touch_device_type(touch_id: u64) TouchDeviceType {
+    return touch_device_type_from_i32(SDL_GetTouchDeviceType(touch_id))
+}
+
+/// Returns all currently active fingers on touch device `touch_id`.
++ fn get_touch_fingers(touch_id: u64) Array[Finger] {
+    let out = Array[Finger]{}
+    let count: i32 = 0
+    let list = SDL_GetTouchFingers(touch_id, &count)
+    if !isset(list) : return out
+    let i: i32 = 0
+    while i < count {
+        let fp = { @unsafe : <- list[i.to(uint)] }
+        if isset(fp) {
+            @unsafe : out.append(fp.@cast(*[Finger])[0])
+        }
+        i++
+    }
+    @unsafe : SDL_free(list.@cast(?ptr))
+    return out
+}
+
+// Camera Subsystem
+
+/// Returns the number of built-in camera drivers.
++ fn get_num_camera_drivers() i32 { return SDL_GetNumCameraDrivers() }
+
+/// Returns the name of the camera driver at `index`, or `""` if out of range.
++ fn get_camera_driver(index: i32) String {
+    let p = SDL_GetCameraDriver(index)
+    if isset(p) : return p.to_string()
+    return ""
+}
+
+/// Returns the name of the active camera driver, or `""` if not initialized.
++ fn get_current_camera_driver() String {
+    let p = SDL_GetCurrentCameraDriver()
+    if isset(p) : return p.to_string()
+    return ""
+}
+
+/// Returns the instance IDs of all connected cameras. Requires `INIT_CAMERA`.
++ fn get_cameras() Array[u32] {
+    let out = Array[u32]{}
+    let count: i32 = 0
+    let ids = SDL_GetCameras(&count)
+    if !isset(ids) : return out
+    let i: i32 = 0
+    while i < count {
+        @unsafe : out.append(ids[i.to(uint)])
+        i++
+    }
+    @unsafe : SDL_free(ids.@cast(?ptr))
+    return out
+}
+
+/// Returns the human-readable name of camera `instance_id`, or `""`.
++ fn get_camera_name(instance_id: u32) String {
+    let p = SDL_GetCameraName(instance_id)
+    if isset(p) : return p.to_string()
+    return ""
+}
+
+/// Returns the mounting position of camera `instance_id`.
++ fn get_camera_position(instance_id: u32) CameraPosition {
+    return camera_position_from_i32(SDL_GetCameraPosition(instance_id))
+}
+
+/// Returns the list of supported native formats for camera `instance_id`.
++ fn get_camera_supported_formats(instance_id: u32) Array[CameraSpec] {
+    let out = Array[CameraSpec]{}
+    let count: i32 = 0
+    let list = SDL_GetCameraSupportedFormats(instance_id, &count)
+    if !isset(list) : return out
+    let i: i32 = 0
+    while i < count {
+        let sp = { @unsafe : <- list[i.to(uint)] }
+        if isset(sp) {
+            @unsafe : out.append(sp.@cast(*[CameraSpec])[0])
+        }
+        i++
+    }
+    @unsafe : SDL_free(list.@cast(?ptr))
+    return out
+}
+
+/// A video frame acquired from a `Camera`. Call `release()` promptly when finished reading pixels.
++ class CameraFrame {
+    cam_handle: ?ptr (null)
+    surf: Surface (Surface{ handle: null, owned: false })
+    ts_ns: u64 (0)
+
+    /// Non-owning `Surface` view of the camera frame pixels. Do not destroy directly; call `release()`.
+    + get surface: Surface { return this.surf }
+    /// Capture timestamp in nanoseconds.
+    + get timestamp_ns: u64 { return this.ts_ns }
+    /// Returns `true` if this frame has not yet been released.
+    + get is_valid: bool { return isset(this.cam_handle) && this.surf.is_valid }
+
+    /// Returns this frame back to SDL's camera buffer pool. Safe to call multiple times.
+    + fn release() {
+        let ch = this.cam_handle ?? return
+        let sh = this.surf.raw_handle()
+        this.cam_handle = null
+        this.surf.destroy()
+        if isset(sh) {
+            @unsafe : SDL_ReleaseCameraFrame(ch, sh)
+        }
+    }
+}
+
+/// An opened SDL3 camera capture device (`SDL_Camera`). Call `close()` when done.
++ class Camera {
+    handle: ?ptr (null)
+
+    /// Opens camera `instance_id` with an optional desired `spec`.
+    + static fn open(instance_id: u32, spec: ?CameraSpec (null)) Camera !SdlError {
+        let h: ?ptr = null
+        if isset(spec) {
+            let s: CameraSpec = spec
+            h = SDL_OpenCamera(instance_id, &s)
+        } else {
+            h = SDL_OpenCamera(instance_id, null)
+        }
+        if !isset(h) : throw .failed(get_error())
+        return Camera{ handle: h }
+    }
+
+    /// Returns the raw `SDL_Camera*` pointer, or `null` if closed.
+    + fn raw_handle() ?ptr { return this.handle }
+    /// Returns `true` if this camera handle is open.
+    + get is_valid: bool { return isset(this.handle) }
+
+    /// Returns the camera's instance ID, or `0` if closed.
+    + fn id() u32 {
+        let h = this.handle ?? return 0
+        @unsafe : return SDL_GetCameraID(h)
+    }
+
+    /// Returns the active negotiated `CameraSpec`, or `null` on failure.
+    + fn format() ?CameraSpec {
+        let h = this.handle ?? return null
+        let s = CameraSpec{}
+        @unsafe : if SDL_GetCameraFormat(h, &s) : return s
+        return null
+    }
+
+    /// Returns the current OS camera permission state.
+    + fn permission() CameraPermission {
+        let h = this.handle ?? return .denied
+        @unsafe : return camera_permission_from_i32(SDL_GetCameraPermissionState(h))
+    }
+
+    /// Acquires the next available video frame without blocking, or `null` if none is ready.
+    + fn acquire_frame() ?CameraFrame {
+        let h = this.handle ?? return null
+        let ts: u64 = 0
+        let sh = { @unsafe : <- SDL_AcquireCameraFrame(h, &ts) }
+        if !isset(sh) : return null
+        return CameraFrame{
+            cam_handle: h,
+            surf: Surface{ handle: sh, owned: false },
+            ts_ns: ts
+        }
+    }
+
+    /// Closes the camera device. Safe to call multiple times.
+    + fn close() {
+        let h = this.handle
+        if isset(h) {
+            @unsafe : SDL_CloseCamera(h)
+            this.handle = null
+        }
+    }
+
+    /// Alias for `close()`.
+    + fn destroy() {
+        this.close()
+    }
+}

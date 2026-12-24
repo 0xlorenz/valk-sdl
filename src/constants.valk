@@ -57,6 +57,20 @@
 + value WINDOW_METAL (0x0000000020000000)
 /// Window has a transparent framebuffer.
 + value WINDOW_TRANSPARENT (0x0000000040000000)
+/// Window is not created by SDL (external native handle).
++ value WINDOW_EXTERNAL (0x0000000000000800)
+/// Window is a modal dialog.
++ value WINDOW_MODAL (0x0000000000001000)
+/// Window has mouse captured (unrelated to `WINDOW_MOUSE_GRABBED`).
++ value WINDOW_MOUSE_CAPTURE (0x0000000000004000)
+/// Window has relative mode enabled for the mouse.
++ value WINDOW_MOUSE_RELATIVE_MODE (0x0000000000008000)
+/// Window has grabbed keyboard input.
++ value WINDOW_KEYBOARD_GRABBED (0x0000000000100000)
+/// Window fills the browser document (Emscripten).
++ value WINDOW_FILL_DOCUMENT (0x0000000000200000)
+/// Window cannot be focused.
++ value WINDOW_NOT_FOCUSABLE (0x0000000080000000)
 
 /// Let the window manager choose the window position.
 + value WINDOWPOS_UNDEFINED (0x1fff0000)
@@ -76,6 +90,32 @@
 + value PIXELFORMAT_BGRA8888 (0x16862004)
 /// 24-bit RGB pixel format in byte order `[R, G, B]`.
 + value PIXELFORMAT_RGB24 (0x17101803)
+/// 24-bit BGR pixel format in byte order `[B, G, R]`.
++ value PIXELFORMAT_BGR24 (0x17401803)
+/// 8-bit paletted indexed pixel format.
++ value PIXELFORMAT_INDEX8 (0x13000801)
+/// 32-bit XRGB8888 pixel format (8 bits unused + R, G, B).
++ value PIXELFORMAT_XRGB8888 (0x16161804)
+/// 32-bit XBGR8888 pixel format (8 bits unused + B, G, R).
++ value PIXELFORMAT_XBGR8888 (0x16561804)
+/// 32-bit BGRA pixel format in byte order `[B, G, R, A]` (little-endian alias of `PIXELFORMAT_ARGB8888`).
++ value PIXELFORMAT_BGRA32 (0x16362004)
+/// 32-bit ARGB pixel format in byte order `[A, R, G, B]` (little-endian alias of `PIXELFORMAT_BGRA8888`).
++ value PIXELFORMAT_ARGB32 (0x16862004)
+/// 32-bit ABGR pixel format in byte order `[A, B, G, R]` (little-endian alias of `PIXELFORMAT_RGBA8888`).
++ value PIXELFORMAT_ABGR32 (0x16462004)
+/// 64-bit half-float RGBA pixel format.
++ value PIXELFORMAT_RGBA64_FLOAT (0x1a204008)
+/// 128-bit single-precision float RGBA pixel format.
++ value PIXELFORMAT_RGBA128_FLOAT (0x1b208010)
+/// Planar mode: Y + V + U (3 planes).
++ value PIXELFORMAT_YV12 (0x32315659)
+/// Planar mode: Y + U + V (3 planes).
++ value PIXELFORMAT_IYUV (0x56555949)
+/// Planar mode: Y + U/V interleaved (2 planes).
++ value PIXELFORMAT_NV12 (0x3231564e)
+/// Planar mode: Y + V/U interleaved (2 planes).
++ value PIXELFORMAT_NV21 (0x3132564e)
 
 /// Access pattern for an SDL3 texture.
 + enum TextureAccess : i32 {
@@ -108,6 +148,7 @@
 + enum ScaleMode : i32 {
     nearest (0)
     linear (1)
+    pixelart (2)
 }
 
 /// Texture flip orientation flags for `Renderer.render_texture_rotated`.
@@ -115,6 +156,138 @@
     none (0)
     horizontal (1)
     vertical (2)
+    horizontal_and_vertical (3)
+}
+
+/// Blend operation for `compose_custom_blend_mode()`.
++ enum BlendOperation : i32 {
+    add (1)
+    subtract (2)
+    rev_subtract (3)
+    minimum (4)
+    maximum (5)
+}
+
+/// Blend factor for `compose_custom_blend_mode()`.
++ enum BlendFactor : i32 {
+    zero (1)
+    one (2)
+    src_color (3)
+    one_minus_src_color (4)
+    src_alpha (5)
+    one_minus_src_alpha (6)
+    dst_color (7)
+    one_minus_dst_color (8)
+    dst_alpha (9)
+    one_minus_dst_alpha (10)
+}
+
+/// System or device battery/power state (`SDL_PowerState`).
++ enum PowerState : i32 {
+    error (-1)
+    unknown (0)
+    on_battery (1)
+    no_battery (2)
+    charging (3)
+    charged (4)
+}
+
+/// Standard OS user directories for `get_user_folder()` (`SDL_Folder`).
++ enum Folder : i32 {
+    home (0)
+    desktop (1)
+    documents (2)
+    downloads (3)
+    music (4)
+    pictures (5)
+    publicshare (6)
+    savedgames (7)
+    screenshots (8)
+    templates (9)
+    videos (10)
+}
+
+/// Physical or logical display orientation (`SDL_DisplayOrientation`).
++ enum DisplayOrientation : i32 {
+    unknown (0)
+    landscape (1)
+    landscape_flipped (2)
+    portrait (3)
+    portrait_flipped (4)
+}
+
+/// Taskbar/dock window progress indicator state (`SDL_ProgressState`).
++ enum ProgressState : i32 {
+    invalid (-1)
+    none (0)
+    indeterminate (1)
+    normal (2)
+    paused (3)
+    error (4)
+}
+
+/// Action mode for `peep_events()` (`SDL_EventAction`).
++ enum EventAction : i32 {
+    add (0)
+    peek (1)
+    get (2)
+}
+
+/// Priority level for `set_hint_with_priority()` (`SDL_HintPriority`).
++ enum HintPriority : i32 {
+    default_ (0)
+    normal (1)
+    override_ (2)
+}
+
+/// Touch input device classification (`SDL_TouchDeviceType`).
++ enum TouchDeviceType : i32 {
+    invalid (-1)
+    direct (0)
+    indirect_absolute (1)
+    indirect_relative (2)
+}
+
+/// Physical sensor kind (`SDL_SensorType`).
++ enum SensorType : i32 {
+    invalid (-1)
+    unknown (0)
+    accel (1)
+    gyro (2)
+    accel_l (3)
+    gyro_l (4)
+    accel_r (5)
+    gyro_r (6)
+}
+
+/// Gamepad hardware type (`SDL_GamepadType`).
++ enum GamepadType : i32 {
+    unknown (0)
+    standard (1)
+    xbox360 (2)
+    xboxone (3)
+    ps3 (4)
+    ps4 (5)
+    ps5 (6)
+    nintendo_switch_pro (7)
+    nintendo_switch_joycon_left (8)
+    nintendo_switch_joycon_right (9)
+    nintendo_switch_joycon_pair (10)
+    gamecube (11)
+}
+
+/// Physical mounting position of a camera (`SDL_CameraPosition`).
++ enum CameraPosition : i32 {
+    unknown (0)
+    front_facing (1)
+    back_facing (2)
+}
+
+/// User permission state for an opened camera (`SDL_CameraPermissionState`).
++ enum CameraPermission : i32 {
+    denied (-1)
+    pending (0)
+    approved (1)
 }
 
 /// How logical presentation maps a virtual canvas onto the physical renderer output.
@@ -177,6 +350,14 @@
 + value MESSAGEBOX_WARNING (0x00000020)
 /// Informational dialog icon.
 + value MESSAGEBOX_INFORMATION (0x00000040)
+/// Place buttons left to right.
++ value MESSAGEBOX_BUTTONS_LEFT_TO_RIGHT (0x00000080)
+/// Place buttons right to left.
++ value MESSAGEBOX_BUTTONS_RIGHT_TO_LEFT (0x00000100)
+/// Marks a button as the default Return-key action in `show_message_box()`.
++ value MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT (0x00000001)
+/// Marks a button as the default Escape-key action in `show_message_box()`.
++ value MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT (0x00000002)
 
 // Mouse buttons & wheel direction
 /// Left mouse button index.
@@ -245,6 +426,20 @@
 // Event types (SDL_EventType = u32)
 /// User-requested application quit.
 + value EVENT_QUIT (0x100)
+/// The application is being terminated by the OS.
++ value EVENT_TERMINATING (0x101)
+/// The application is low on memory.
++ value EVENT_LOW_MEMORY (0x102)
+/// The application is about to enter the background.
++ value EVENT_WILL_ENTER_BACKGROUND (0x103)
+/// The application entered the background.
++ value EVENT_DID_ENTER_BACKGROUND (0x104)
+/// The application is about to enter the foreground.
++ value EVENT_WILL_ENTER_FOREGROUND (0x105)
+/// The application entered the foreground.
++ value EVENT_DID_ENTER_FOREGROUND (0x106)
+/// The user's locale preferences changed.
++ value EVENT_LOCALE_CHANGED (0x107)
 /// The OS color scheme (light/dark theme) changed.
 + value EVENT_SYSTEM_THEME_CHANGED (0x108)
 
@@ -307,6 +502,8 @@
 + value EVENT_WINDOW_LEAVE_FULLSCREEN (0x218)
 /// Window has been destroyed.
 + value EVENT_WINDOW_DESTROYED (0x219)
+/// Window HDR properties changed.
++ value EVENT_WINDOW_HDR_STATE_CHANGED (0x21a)
 
 /// Key pressed (`KeyboardEvent`).
 + value EVENT_KEY_DOWN (0x300)
@@ -316,6 +513,12 @@
 + value EVENT_TEXT_EDITING (0x302)
 /// UTF-8 text input (`TextInputEvent`).
 + value EVENT_TEXT_INPUT (0x303)
+/// Keyboard device connected (`KeyboardDeviceEvent`).
++ value EVENT_KEYBOARD_ADDED (0x305)
+/// Keyboard device disconnected (`KeyboardDeviceEvent`).
++ value EVENT_KEYBOARD_REMOVED (0x306)
+/// IME candidate list updated.
++ value EVENT_TEXT_EDITING_CANDIDATES (0x307)
 
 /// Mouse moved (`MouseMotionEvent`).
 + value EVENT_MOUSE_MOTION (0x400)
@@ -325,6 +528,29 @@
 + value EVENT_MOUSE_BUTTON_UP (0x402)
 /// Mouse wheel scrolled (`MouseWheelEvent`).
 + value EVENT_MOUSE_WHEEL (0x403)
+/// Mouse device connected (`MouseDeviceEvent`).
++ value EVENT_MOUSE_ADDED (0x404)
+/// Mouse device disconnected (`MouseDeviceEvent`).
++ value EVENT_MOUSE_REMOVED (0x405)
+
+/// Joystick axis motion (`JoyAxisEvent`).
++ value EVENT_JOYSTICK_AXIS_MOTION (0x600)
+/// Joystick trackball motion (`JoyBallEvent`).
++ value EVENT_JOYSTICK_BALL_MOTION (0x601)
+/// Joystick hat position change (`JoyHatEvent`).
++ value EVENT_JOYSTICK_HAT_MOTION (0x602)
+/// Joystick button pressed (`JoyButtonEvent`).
++ value EVENT_JOYSTICK_BUTTON_DOWN (0x603)
+/// Joystick button released (`JoyButtonEvent`).
++ value EVENT_JOYSTICK_BUTTON_UP (0x604)
+/// Joystick connected (`JoyDeviceEvent`).
++ value EVENT_JOYSTICK_ADDED (0x605)
+/// Joystick disconnected (`JoyDeviceEvent`).
++ value EVENT_JOYSTICK_REMOVED (0x606)
+/// Joystick battery state updated (`JoyBatteryEvent`).
++ value EVENT_JOYSTICK_BATTERY_UPDATED (0x607)
+/// Joystick state update completed (`JoyDeviceEvent`).
++ value EVENT_JOYSTICK_UPDATE_COMPLETE (0x608)
 
 /// Gamepad axis moved (`GamepadAxisEvent`).
 + value EVENT_GAMEPAD_AXIS_MOTION (0x650)
@@ -338,10 +564,27 @@
 + value EVENT_GAMEPAD_REMOVED (0x654)
 /// Gamepad mapping updated (`GamepadDeviceEvent`).
 + value EVENT_GAMEPAD_REMAPPED (0x655)
+/// Gamepad touchpad finger touched (`GamepadTouchpadEvent`).
++ value EVENT_GAMEPAD_TOUCHPAD_DOWN (0x656)
+/// Gamepad touchpad finger moved (`GamepadTouchpadEvent`).
++ value EVENT_GAMEPAD_TOUCHPAD_MOTION (0x657)
+/// Gamepad touchpad finger lifted (`GamepadTouchpadEvent`).
++ value EVENT_GAMEPAD_TOUCHPAD_UP (0x658)
+/// Gamepad sensor updated (`GamepadSensorEvent`).
++ value EVENT_GAMEPAD_SENSOR_UPDATE (0x659)
 /// Gamepad state update completed (`GamepadDeviceEvent`).
 + value EVENT_GAMEPAD_UPDATE_COMPLETE (0x65a)
 /// Gamepad Steam handle updated (`GamepadDeviceEvent`).
 + value EVENT_GAMEPAD_STEAM_HANDLE_UPDATED (0x65b)
+
+/// Touch finger pressed (`TouchFingerEvent`).
++ value EVENT_FINGER_DOWN (0x700)
+/// Touch finger lifted (`TouchFingerEvent`).
++ value EVENT_FINGER_UP (0x701)
+/// Touch finger moved (`TouchFingerEvent`).
++ value EVENT_FINGER_MOTION (0x702)
+/// Touch finger gesture canceled (`TouchFingerEvent`).
++ value EVENT_FINGER_CANCELED (0x703)
 
 /// Clipboard contents changed.
 + value EVENT_CLIPBOARD_UPDATE (0x900)
@@ -363,6 +606,25 @@
 + value EVENT_AUDIO_DEVICE_REMOVED (0x1101)
 /// Audio device format changed (`AudioDeviceEvent`).
 + value EVENT_AUDIO_DEVICE_FORMAT_CHANGED (0x1102)
+
+/// Sensor reading updated (`SensorEvent`).
++ value EVENT_SENSOR_UPDATE (0x1200)
+
+/// Camera device connected (`CameraDeviceEvent`).
++ value EVENT_CAMERA_DEVICE_ADDED (0x1400)
+/// Camera device disconnected (`CameraDeviceEvent`).
++ value EVENT_CAMERA_DEVICE_REMOVED (0x1401)
+/// Camera permission approved (`CameraDeviceEvent`).
++ value EVENT_CAMERA_DEVICE_APPROVED (0x1402)
+/// Camera permission denied (`CameraDeviceEvent`).
++ value EVENT_CAMERA_DEVICE_DENIED (0x1403)
+
+/// 2D render targets were reset and must be redrawn.
++ value EVENT_RENDER_TARGETS_RESET (0x2000)
+/// 2D render device was reset and textures must be recreated.
++ value EVENT_RENDER_DEVICE_RESET (0x2001)
+/// 2D render device was lost.
++ value EVENT_RENDER_DEVICE_LOST (0x2002)
 
 /// First event type reserved for user-defined events registered via `register_events()`.
 + value EVENT_USER (0x8000)
@@ -812,6 +1074,14 @@
 + value HINT_APP_ID ("SDL_APP_ID")
 /// Hint specifying the human-readable application name.
 + value HINT_APP_NAME ("SDL_APP_NAME")
+/// Hint selecting the GPU driver (e.g. `"vulkan"`, `"metal"`, `"direct3d12"`).
++ value HINT_GPU_DRIVER ("SDL_GPU_DRIVER")
+/// Hint enabling background joystick/gamepad events when unfocused.
++ value HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS ("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS")
+/// Hint controlling whether fullscreen windows minimize on focus loss.
++ value HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS ("SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS")
+/// Hint controlling whether the screensaver is allowed while SDL video is active.
++ value HINT_VIDEO_ALLOW_SCREENSAVER ("SDL_VIDEO_ALLOW_SCREENSAVER")
 
 // System tray entry flags
 /// Clickable button tray menu entry.
@@ -870,7 +1140,38 @@
     dpad_down (12)
     dpad_left (13)
     dpad_right (14)
+    misc1 (15)
+    right_paddle1 (16)
+    left_paddle1 (17)
+    right_paddle2 (18)
+    left_paddle2 (19)
+    touchpad (20)
+    misc2 (21)
+    misc3 (22)
+    misc4 (23)
+    misc5 (24)
+    misc6 (25)
 }
+
+// Joystick hat positions
+/// Joystick hat is centered.
++ value HAT_CENTERED (0x00)
+/// Joystick hat is up.
++ value HAT_UP (0x01)
+/// Joystick hat is right.
++ value HAT_RIGHT (0x02)
+/// Joystick hat is down.
++ value HAT_DOWN (0x04)
+/// Joystick hat is left.
++ value HAT_LEFT (0x08)
+/// Joystick hat is up-right.
++ value HAT_RIGHTUP (0x03)
+/// Joystick hat is down-right.
++ value HAT_RIGHTDOWN (0x06)
+/// Joystick hat is up-left.
++ value HAT_LEFTUP (0x09)
+/// Joystick hat is down-left.
++ value HAT_LEFTDOWN (0x0c)
 
 /// Standard SDL3 gamepad analog axes.
 + enum GamepadAxis : i32 {

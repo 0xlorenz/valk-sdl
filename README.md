@@ -2,7 +2,7 @@
 
 [SDL3](https://libsdl.org) bindings for [Valk](https://valk-lang.dev).
 
-Provides safe, idiomatic, high-performance Valk wrappers for SDL3 windows, displays, 2D rendering, GPU textures, CPU surfaces, events, keyboard/mouse/gamepad input, text input, cursors, rich clipboard & primary selection, native file dialogs, system tray icons, message boxes, and audio streams.
+Provides safe, idiomatic, high-performance Valk wrappers for SDL3 windows, displays, 2D rendering, SDL3 GPU (Vulkan/Metal/D3D12), CPU surfaces, events, keyboard/mouse/touch/gamepad/joystick/haptic/sensor input, text input, custom cursors, rich clipboard & primary selection, native file dialogs, system tray icons, message boxes, audio devices/streams/WAV, camera capture, properties, and storage.
 
 See [docs/api.md](docs/api.md) (and [docs/api-full.md](docs/api-full.md)) for the complete API reference.
 
@@ -23,11 +23,12 @@ Or add `"libs": true` on the `sdl` entry in your project's `valk.json`. To regen
 
 ## Features
 
-- **Windows & Displays**: `Window.create`, `Window.create_with_renderer`, `Window.from_id`, HiDPI scaling (`display_scale`, `pixel_density`, `size_in_pixels`), borderless custom hit-testing (`set_hit_test`), `set_always_on_top`, `set_bordered`, `flash`, mouse/keyboard grab, relative mouse mode, display enumeration (`get_displays`, `get_desktop_display_mode`), `get_system_theme`, `open_url`.
-- **2D Rendering & Surfaces**: `Renderer` with primitives, render targets (`set_target`/`get_target`), rotated/tiled/9-grid texture blitting, viewports, clip rects, logical presentation, indexed triangle geometry with bounds checking, pixel readback (`read_pixels`), and CPU `Surface` (`create`, `from_rgba`, `load_bmp`, `save_bmp`, `convert`, `lock`).
-- **Events & Input**: Type-safe `Event` extractors (`as_key`, `as_button`, `as_text`, `as_drop`, `as_user`, `as_gamepad_*`), custom events (`register_events`, `Event.user`, `Event.quit`, `push_event`), complete `SDLK_*` keycodes and `SCANCODE_*` constants, `get_keyboard_state`, `is_scancode_pressed`, `get_key_name`, global/relative mouse state, and system cursors.
-- **Desktop Integration**: Plain & MIME-typed clipboard (`set_clipboard_data`, `get_clipboard_data`, primary selection), native OS file/folder pickers (`show_open_file_dialog`, `show_save_file_dialog`, `show_open_folder_dialog`), system tray icons & menus (`Tray`, `TrayMenu`, `TrayEntry`), and native message boxes.
-- **Multimedia**: `AudioStream` playback/recording (`open_default_playback`, `open_default_recording`, `put_data`, `get_data_into`, gain/pause/resume/flush/clear) and `Gamepad` enumeration, buttons, axes, and rumble.
+- **Core, System & Storage**: `init`/`was_init`, `set_app_metadata`, hints with priorities & reset, high-precision timers (`delay_precise`), platform/CPU/RAM/SIMD queries, `get_power_info`, `get_preferred_locales`, filesystem paths (`get_base_path`, `get_pref_path`, `get_user_folder`), typed `Properties`, and `Storage` (title/user/file containers).
+- **Windows & Displays**: `Window.create`, `create_with_renderer`, `create_with_properties`, `create_popup`, `from_id`, `get_windows`, HiDPI scaling (`display_scale`, `pixel_density`, `size_in_pixels`), borderless hit-testing (`set_hit_test`), aspect ratio, safe area, opacity, always-on-top, mouse/keyboard grab & confinement rect, taskbar progress state, fullscreen display modes & orientations, screensaver control, `get_system_theme`, `open_url`.
+- **2D Rendering & Surfaces**: `Renderer` (including `create_software`, `create_with_properties`, `debug_text`, `render_texture_affine`, custom blend modes via `compose_custom_blend_mode`), render targets, rotated/tiled/9-grid blitting, viewports, clip rects, logical presentation, indexed triangle geometry with bounds checking, pixel readback (`read_pixels_rgba_into`), and CPU `Surface` (`from_rgba`, `load_bmp`, `from_bmp_bytes`, `save_bmp`, `convert`, `duplicate`, `scale`, `flip`, `blit*`, `fill_rect*`, pixel read/write, color key, `lock`).
+- **SDL3 GPU API**: Safe wrappers for `GpuDevice` (`create`, `create_with_properties`, `wait_fences`, debug names), `GpuShader`, `GpuGraphicsPipeline`, `GpuComputePipeline`, `GpuBuffer`, `GpuTransferBuffer` (bounds-checked `write_bytes`/`write_slice`/`read_bytes_into`/`read_slice_into` and zero-copy `map_bytes`), `GpuTexture`, `GpuSampler`, `GpuCommandBuffer` (uniform structs/bytes, mipmaps, blits, debug groups), `GpuRenderPass` (indirect draws, blend constants, stencil ref), `GpuComputePass`, and `GpuCopyPass` (typed upload/download/copy helpers).
+- **Events & Input**: Type-safe `Event` extractors (`as_key`, `as_button`, `as_text`, `as_drop`, `as_user`, `as_touch_finger`, `as_sensor`, `as_gamepad_*`, `as_joy_*`, `as_clipboard`, `as_camera_device`), zero-alloc `text_bytes()`/`data_bytes()`, `peep_events`, event filtering/flushing, keycode/scancode conversion, touch device queries, system/color/monochrome custom `Cursor`s, `Gamepad` (rumble, trigger rumble, LED, gyro/accel sensors, touchpads), `Joystick`, `Haptic`, and `Sensor`.
+- **Desktop & Multimedia**: Plain & MIME-typed clipboard (`set_clipboard_data`, `get_clipboard_data_into`, primary selection), native OS file/folder pickers, system tray icons & menus (`Tray`, `TrayMenu`, `TrayEntry`), simple & custom-button message boxes (`show_message_box`), `AudioDevice` + `AudioStream` (device enumeration, multi-stream mixing, resampling, pitch/frequency ratio, `load_wav`/`load_wav_bytes`, `mix_audio`), and `Camera` frame capture.
 
 ## Ergonomic vs. High-Performance APIs
 
@@ -42,7 +43,8 @@ Or add `"libs": true` on the `sdl` entry in your project's `valk.json`. To regen
 | Surface pixels | `Surface.from_rgba(w, h, rgba)` | `surf.lock()` -> `lock.pixels()`, `surf.copy_pixels_into(out)` |
 | Keyboard polling | `is_scancode_pressed(scancode)` | `get_keyboard_state()` (`local &[bool]`) |
 | Clipboard data | `get_clipboard_data(mime)` -> `?Array[u8]` | `get_clipboard_data_into(mime, out)` -> `?uint` |
-| Audio capture | `AudioStream.open_default_recording(spec)` | `stream.get_data_into(out)` |
+| Audio capture | `AudioStream.open_default_recording(spec)` | `stream.get_data_into(out)`, `put_data_f32(samples)` |
+| GPU transfers | `tb.write_slice(verts)` / `tb.read_bytes_into(dst)` | `tb.map_bytes(cycle)` -> `map.bytes()` (`local mut &[u8]`) |
 
 All APIs validate handles, integer overflow, slice bounds, and geometry indices before calling into C.
 

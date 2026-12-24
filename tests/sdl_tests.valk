@@ -27,6 +27,22 @@ test "sdl: C ABI struct sizes match SDL3 3.4.x" {
     assert(size_of(sdl.GamepadButtonEvent) == 24)
     assert(size_of(sdl.GamepadDeviceEvent) == 24)
     assert(size_of(sdl.AudioDeviceEvent) == 24)
+    assert(size_of(sdl.TouchFingerEvent) == 56)
+    assert(size_of(sdl.Finger) == 24)
+    assert(size_of(sdl.SensorEvent) == 56)
+    assert(size_of(sdl.GamepadTouchpadEvent) == 40)
+    assert(size_of(sdl.GamepadSensorEvent) == 48)
+    assert(size_of(sdl.JoyAxisEvent) == 32)
+    assert(size_of(sdl.JoyBallEvent) == 32)
+    assert(size_of(sdl.JoyHatEvent) == 24)
+    assert(size_of(sdl.JoyButtonEvent) == 24)
+    assert(size_of(sdl.JoyDeviceEvent) == 24)
+    assert(size_of(sdl.JoyBatteryEvent) == 32)
+    assert(size_of(sdl.ClipboardEvent) == 32)
+    assert(size_of(sdl.CameraDeviceEvent) == 24)
+    assert(size_of(sdl.KeyboardDeviceEvent) == 24)
+    assert(size_of(sdl.MouseDeviceEvent) == 24)
+    assert(size_of(sdl.CameraSpec) == 24)
 }
 
 test "sdl: Color, FColor, Rect, and FRect value helpers" {
@@ -633,4 +649,476 @@ test "sdl: headless dummy AudioStream and Gamepad APIs" {
     assert(!sdl.is_gamepad(0))
     let bad_pad: ?sdl.Gamepad = sdl.Gamepad.open(0) ! null
     assert(!isset(bad_pad))
+}
+
+synctest "sdl: core, platform, CPU, power, locale, filesystem, Properties, and Storage" {
+    assert(sdl.get_revision().length > 0)
+    assert(sdl.get_platform().length > 0)
+    assert(sdl.get_num_logical_cpu_cores() >= 1)
+    assert(sdl.get_cpu_cache_line_size() > 0)
+    assert(sdl.get_system_ram() > 0)
+    assert(sdl.get_simd_alignment() > 0)
+
+    let _ = sdl.set_app_metadata("valk-sdl-tests", "0.3.2", "dev.valk.sdl.tests")
+    assert(sdl.clear_error())
+    assert(sdl.get_error() == "")
+
+    // Hints with priority, boolean, and reset
+    assert(sdl.set_hint_with_priority("VALK_SDL_BOOL_HINT", "1", .override_))
+    assert(sdl.get_hint_boolean("VALK_SDL_BOOL_HINT", false))
+    assert(sdl.reset_hint("VALK_SDL_BOOL_HINT"))
+    assert(!sdl.get_hint_boolean("VALK_SDL_BOOL_HINT", false))
+    sdl.reset_hints()
+    sdl.delay_precise(1000)
+
+    // Power & Locales
+    let pwr = sdl.get_power_info()
+    assert(pwr.percent >= -1)
+    let locales = sdl.get_preferred_locales()
+    assert(locales.length >= 0)
+
+    // Filesystem paths
+    let base = sdl.get_base_path()
+    assert(base.length > 0)
+    let _ = sdl.get_user_folder(.home)
+
+    // Properties lifecycle & typed accessors
+    let props = sdl.Properties.create() ! { assert(false) return }
+    assert(props.is_valid && props.id() != 0)
+    assert(props.set_string("s", "hello"))
+    assert(props.has("s"))
+    assert(props.get_string("s") == "hello")
+    assert(props.set_number("n", -42))
+    assert(props.get_number("n") == -42)
+    assert(props.set_float("f", 3.5))
+    assert(props.get_float("f") == 3.5)
+    assert(props.set_boolean("b", true))
+    assert(props.get_boolean("b"))
+    assert(props.clear("s"))
+    assert(!props.has("s"))
+    assert(props.get_string("s", "fallback") == "fallback")
+    props.destroy()
+    props.destroy()
+    assert(!props.is_valid && props.id() == 0)
+
+    let gprops = sdl.Properties.global_properties()
+    assert(gprops.is_valid)
+    gprops.destroy()
+
+    // Storage roundtrip on temp directory
+    let dir = "/tmp/valk_sdl_storage_test"
+    fs.create_dir_all(dir) ! {}
+    defer { fs.delete_all(dir) ! {} }
+
+    let st = sdl.Storage.open_file(dir) ! { assert(false) return }
+    assert(st.is_valid && st.ready())
+    assert(st.write_file("hello.bin", "valk-sdl"))
+    let fsz = st.file_size("hello.bin")
+    assert(isset(fsz) && fsz == 8)
+
+    let data = st.read_file("hello.bin") ! { assert(false) return }
+    assert(data.length == 8 && data[0] == 'v' && data[7] == 'l')
+
+    let dst_buf = [u8]{ 0 x 16 }
+    let read_n = st.read_file_into("hello.bin", dst_buf) ! { assert(false) return }
+    assert(read_n == 8 && dst_buf[0] == 'v' && dst_buf[7] == 'l')
+
+    assert(st.create_directory("sub"))
+    assert(st.copy_file("hello.bin", "copied.bin"))
+    assert(st.rename_path("copied.bin", "renamed.bin"))
+    assert(st.remove_path("renamed.bin"))
+    assert(st.remove_path("hello.bin"))
+    let _ = st.space_remaining()
+    assert(st.close())
+    st.destroy()
+    assert(!st.is_valid)
+}
+
+synctest "sdl: extended windows, displays, screen saver, events, input, touch, and cursors" {
+    sdl.set_hint(sdl.HINT_VIDEO_DRIVER, "dummy")
+    sdl.init(sdl.INIT_VIDEO) ! { assert(false) return }
+    defer { sdl.quit() }
+
+    assert((sdl.was_init(sdl.INIT_VIDEO) & sdl.INIT_VIDEO) != 0)
+    assert(sdl.get_num_video_drivers() >= 1)
+    assert(sdl.get_video_driver(0).length > 0)
+    assert(sdl.get_current_video_driver() == "dummy")
+
+    let _ = sdl.disable_screen_saver()
+    let _ = sdl.enable_screen_saver()
+    let _ = sdl.screen_saver_enabled()
+
+    // Display mode & orientation queries
+    let primary = sdl.get_primary_display()
+    assert(isset(sdl.get_current_display_mode(primary)))
+    let modes = sdl.get_fullscreen_display_modes(primary)
+    assert(modes.length >= 0)
+    let _ = sdl.get_closest_fullscreen_display_mode(primary, 800, 600)
+    let _ = sdl.get_display_for_point(.{ x: 10, y: 10 })
+    let _ = sdl.get_display_for_rect(.{ x: 0, y: 0, w: 100, h: 100 })
+    let _ = sdl.get_current_display_orientation(primary)
+    let _ = sdl.get_natural_display_orientation(primary)
+
+    // Window creation via Properties + extended controls
+    let wprops = sdl.Properties.create() ! { assert(false) return }
+    defer { wprops.destroy() }
+    assert(wprops.set_string("SDL.window.create.title", "props-win"))
+    assert(wprops.set_number("SDL.window.create.width", 200))
+    assert(wprops.set_number("SDL.window.create.height", 150))
+    assert(wprops.set_boolean("SDL.window.create.hidden", true))
+    assert(wprops.set_boolean("SDL.window.create.resizable", true))
+
+    let win = sdl.Window.create_with_properties(wprops) ! { assert(false) return }
+    defer { win.destroy() }
+    assert(win.title() == "props-win")
+    assert(win.is_hidden())
+    assert(!win.is_fullscreen())
+    let _ = win.has_input_focus()
+    let _ = win.has_mouse_focus()
+    let _ = win.is_occluded()
+
+    assert(win.set_minimum_size(100, 80))
+    let min_w, min_h = win.minimum_size()
+    assert(min_w == 100 && min_h == 80)
+    assert(win.set_maximum_size(640, 480))
+    let max_w, max_h = win.maximum_size()
+    assert(max_w == 640 && max_h == 480)
+    assert(win.set_aspect_ratio(1.0, 2.0))
+    let lo_a, hi_a = win.aspect_ratio()
+    assert(lo_a == 1.0 && hi_a == 2.0)
+    let _ = win.borders_size()
+    let _ = win.safe_area()
+    let _ = win.opacity()
+    let _ = win.mouse_grab()
+    let _ = win.keyboard_grab()
+    if win.set_mouse_rect(.{ x: 10, y: 10, w: 50, h: 50 }) {
+        let mrect = win.mouse_rect()
+        assert(isset(mrect) && mrect.w == 50 && mrect.h == 50)
+        assert(win.set_mouse_rect(null))
+        assert(!isset(win.mouse_rect()))
+    }
+    let _ = win.set_fullscreen_mode(null)
+    let _ = win.fullscreen_mode()
+    let _ = win.set_focusable(true)
+    let _ = win.set_modal(false)
+    assert(!isset(win.parent()))
+    let _ = win.set_progress_state(.normal)
+    let _ = win.progress_state()
+    let _ = win.set_progress_value(0.5)
+    let _ = win.progress_value()
+    let _ = win.text_input_active()
+    let _ = win.clear_composition()
+
+    let all_wins = sdl.get_windows()
+    assert(all_wins.length >= 1)
+    let _ = sdl.get_keyboard_focus()
+    let _ = sdl.get_mouse_focus()
+    let _ = sdl.get_grabbed_window()
+
+    // Event queue inspection, filtering, and peep_events
+    sdl.flush_events(0, 0xffffffff)
+    let custom = sdl.register_events(1)
+    assert(sdl.event_enabled(custom))
+    sdl.set_event_enabled(custom, false)
+    assert(!sdl.event_enabled(custom))
+    sdl.set_event_enabled(custom, true)
+    assert(sdl.event_enabled(custom))
+
+    let pushed = [sdl.Event]{ sdl.Event.user(custom, 123) }
+    assert(sdl.peep_events(pushed, .add) == 1)
+    assert(sdl.has_event(custom))
+    assert(sdl.has_events(custom, custom))
+
+    let peeked = [sdl.Event]{ sdl.Event{} x 2 }
+    assert(sdl.peep_events(peeked, .peek, custom, custom) == 1)
+    let pu = peeked[0].as_user()
+    assert(isset(pu) && pu.code == 123)
+    assert(!isset(peeked[0].as_touch_finger()))
+    assert(!isset(peeked[0].as_sensor()))
+    assert(!isset(peeked[0].as_gamepad_touchpad()))
+    assert(!isset(peeked[0].as_gamepad_sensor()))
+    assert(!isset(peeked[0].as_joy_axis()))
+    assert(!isset(peeked[0].as_joy_ball()))
+    assert(!isset(peeked[0].as_joy_hat()))
+    assert(!isset(peeked[0].as_joy_button()))
+    assert(!isset(peeked[0].as_joy_device()))
+    assert(!isset(peeked[0].as_joy_battery()))
+    assert(!isset(peeked[0].as_clipboard()))
+    assert(!isset(peeked[0].as_camera_device()))
+    assert(!isset(peeked[0].as_keyboard_device()))
+    assert(!isset(peeked[0].as_mouse_device()))
+    let _ = peeked[0].timestamp
+    assert(sdl.peep_events(peeked, .get, custom, custom) == 1)
+    assert(!sdl.has_event(custom))
+    sdl.flush_event(custom)
+
+    // Keyboard, mouse, touch, and custom cursor helpers
+    assert(sdl.get_key_from_name("A") == sdl.SDLK_A)
+    assert(sdl.get_scancode_from_name("A") == sdl.SCANCODE_A)
+    assert(sdl.get_scancode_name(sdl.SCANCODE_A) == "A")
+    assert(sdl.get_key_from_scancode(sdl.SCANCODE_A) == sdl.SDLK_A)
+    let sc_a, _ = sdl.get_scancode_from_key(sdl.SDLK_A)
+    assert(sc_a == sdl.SCANCODE_A)
+    sdl.set_mod_state(sdl.KMOD_NONE)
+    let _ = sdl.has_keyboard()
+    let _ = sdl.has_mouse()
+    let _ = sdl.has_screen_keyboard_support()
+    let _ = sdl.warp_mouse_global(0.0, 0.0)
+    let _ = sdl.capture_mouse(false)
+
+    let touch_devs = sdl.get_touch_devices()
+    assert(touch_devs.length >= 0)
+    let _ = sdl.get_touch_device_name(0)
+    assert(sdl.get_touch_device_type(0) == .invalid)
+    assert(sdl.get_touch_fingers(0).length == 0)
+
+    // Custom cursor validation & non-owning default cursor
+    let bad_cur: ?sdl.Cursor = sdl.Cursor.create([u8]{ 0 x 4 }, [u8]{ 0 x 4 }, 7, 4) ! null
+    assert(!isset(bad_cur))
+    let def_cur = sdl.Cursor.get_default()
+    if isset(def_cur) : def_cur.destroy()
+    let cur_now = sdl.Cursor.current()
+    if isset(cur_now) : cur_now.destroy()
+
+    // MessageBox link & headless failure check
+    let btns = [sdl.MessageBoxButton]{ .{ flags: sdl.MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, button_id: 1, text: "OK" } }
+    let mb_res = sdl.show_message_box(sdl.MESSAGEBOX_INFORMATION, "T", "M", btns, win) ! -1
+    assert(mb_res == -1 || mb_res == 1)
+}
+
+synctest "sdl: extended 2D Renderer, Texture, BlendMode, and Surface operations" {
+    sdl.set_hint(sdl.HINT_VIDEO_DRIVER, "dummy")
+    sdl.init(sdl.INIT_VIDEO) ! { assert(false) return }
+    defer { sdl.quit() }
+
+    assert(sdl.pixel_format_bpp(sdl.PIXELFORMAT_RGBA32) == 4)
+    assert(sdl.pixel_format_bpp(sdl.PIXELFORMAT_RGB24) == 3)
+    assert(sdl.get_pixel_format_name(sdl.PIXELFORMAT_RGBA32).length > 0)
+
+    let custom_blend = sdl.compose_custom_blend_mode(.src_alpha, .one_minus_src_alpha, .add, .one, .one_minus_src_alpha, .add)
+    assert(custom_blend != 0)
+
+    // Surface CPU operations + software renderer
+    let surf = sdl.Surface.create(16, 16, sdl.PIXELFORMAT_RGBA32) ! { assert(false) return }
+    defer { surf.destroy() }
+
+    assert(surf.clear(0.0, 0.0, 0.0, 1.0))
+    assert(surf.write_pixel(2, 3, 10, 20, 30, 255))
+    let px = surf.read_pixel(2, 3)
+    assert(isset(px) && px.r == 10 && px.g == 20 && px.b == 30 && px.a == 255)
+
+    let packed = surf.map_rgba(255, 0, 128, 255)
+    assert(surf.fill_rect(.{ x: 4, y: 4, w: 4, h: 4 }, packed))
+    let rbatch = [sdl.Rect]{ .{ x: 0, y: 0, w: 2, h: 2 }, .{ x: 8, y: 8, w: 2, h: 2 } }
+    assert(surf.fill_rects(rbatch, packed))
+    let p4 = surf.read_pixel(5, 5)
+    assert(isset(p4) && p4.r == 255 && p4.g == 0 && p4.b == 128)
+
+    assert(surf.set_color_key(true, packed))
+    assert(surf.has_color_key())
+    let ck = surf.color_key()
+    assert(isset(ck) && ck == packed)
+    assert(surf.set_color_key(false, 0))
+    assert(surf.set_rle(true))
+    let _ = surf.has_rle()
+    assert(surf.set_blend_mode(sdl.BLENDMODE_BLEND))
+    assert(surf.blend_mode() == sdl.BLENDMODE_BLEND)
+    assert(surf.set_color_mod(111, 122, 133))
+    let sr, sg, sb = surf.color_mod()
+    assert(sr == 111 && sg == 122 && sb == 133)
+    assert(surf.set_alpha_mod(200))
+    assert(surf.alpha_mod() == 200)
+    assert(surf.set_clip_rect(.{ x: 1, y: 1, w: 10, h: 10 }))
+    let scr = surf.clip_rect()
+    assert(scr.x == 1 && scr.w == 10)
+    assert(surf.set_clip_rect(null))
+
+    let dup = surf.duplicate() ! { assert(false) return }
+    defer { dup.destroy() }
+    assert(dup.width == 16 && dup.height == 16)
+    assert(dup.flip(.horizontal))
+    let scaled = surf.scale(8, 8, .nearest) ! { assert(false) return }
+    defer { scaled.destroy() }
+    assert(scaled.width == 8 && scaled.height == 8)
+
+    assert(scaled.blit(dup, null, .{ x: 0, y: 0, w: 8, h: 8 }))
+    assert(scaled.blit_scaled(dup, null, .{ x: 0, y: 0, w: 16, h: 16 }, .nearest))
+    assert(scaled.blit_tiled(dup))
+    assert(scaled.blit_9grid(dup, 2, 2, 2, 2, 1.0, .nearest))
+
+    // In-memory BMP roundtrip
+    let bmp_tmp = "/tmp/valk_sdl_mem_bmp.bmp"
+    defer { fs.delete_file(bmp_tmp) ! {} }
+    assert(scaled.save_bmp(bmp_tmp))
+    let bmp_bytes = fs.read(bmp_tmp) ! { assert(false) return }
+    let from_mem = sdl.Surface.from_bmp_bytes(bmp_bytes) ! { assert(false) return }
+    defer { from_mem.destroy() }
+    assert(from_mem.width == 8 && from_mem.height == 8)
+
+    // Software renderer + extended Renderer & Texture getters
+    let sren = sdl.Renderer.create_software(surf) ! { assert(false) return }
+    defer { sren.destroy() }
+    assert(!isset(sren.get_window()))
+    assert(sren.set_draw_color(11, 22, 33, 44))
+    let dr, dg, db, da = sren.get_draw_color()
+    assert(dr == 11 && dg == 22 && db == 33 && da == 44)
+    assert(sren.set_draw_color_float(0.5, 0.25, 0.75, 1.0))
+    let fr, _, _, _ = sren.get_draw_color_float()
+    assert(fr > 0.49 && fr < 0.51)
+    assert(sren.set_color_scale(1.5))
+    assert(sren.get_color_scale() == 1.5)
+    assert(sren.set_draw_blend_mode(sdl.BLENDMODE_ADD))
+    assert(sren.get_draw_blend_mode() == sdl.BLENDMODE_ADD)
+    let _ = sren.get_vsync()
+    assert(sren.set_scale(2.0, 2.0))
+    let sx, sy = sren.get_scale()
+    assert(sx == 2.0 && sy == 2.0)
+    assert(sren.set_logical_presentation(16, 16, .letterbox))
+    let lw, lh, lm = sren.get_logical_presentation()
+    assert(lw == 16 && lh == 16 && lm == .letterbox)
+    let lrect = sren.get_logical_presentation_rect()
+    assert(lrect.w > 0 && lrect.h > 0)
+    let _, _ = sren.coordinates_to_window(4.0, 4.0)
+    let dummy_ev = sdl.Event{}
+    let _ = sren.convert_event_to_render_coordinates(&dummy_ev)
+    let cw, ch = sren.get_current_output_size()
+    assert(cw == 16 && ch == 16)
+    assert(isset(sren.get_safe_area()))
+    assert(sren.debug_text(0.0, 0.0, "OK"))
+    assert(sren.set_default_texture_scale_mode(.nearest))
+    assert(sren.get_default_texture_scale_mode() == .nearest)
+
+    let tex = sren.create_texture(sdl.PIXELFORMAT_RGBA32, .static_, 4, 4) ! { assert(false) return }
+    defer { tex.destroy() }
+    assert(tex.set_blend_mode(sdl.BLENDMODE_MOD))
+    assert(tex.blend_mode() == sdl.BLENDMODE_MOD)
+    assert(tex.set_scale_mode(.pixelart))
+    assert(tex.scale_mode() == .pixelart)
+    assert(tex.set_color_mod_float(0.5, 0.25, 0.75))
+    let tcr, _, _ = tex.color_mod_float()
+    assert(tcr > 0.49 && tcr < 0.51)
+    assert(tex.set_alpha_mod_float(0.5))
+    let tca = tex.alpha_mod_float()
+    assert(tca > 0.49 && tca < 0.51)
+    assert(sren.render_texture_affine(tex, null, .{ x: 0, y: 0 }, .{ x: 4, y: 0 }, .{ x: 0, y: 4 }))
+}
+
+synctest "sdl: AudioDevice, standalone AudioStream resampling, WAV decoding, and mixing" {
+    sdl.set_hint(sdl.HINT_AUDIO_DRIVER, "dummy")
+    sdl.init(sdl.INIT_AUDIO) ! { assert(false) return }
+    defer { sdl.quit() }
+
+    assert(sdl.get_num_audio_drivers() >= 1)
+    assert(sdl.get_audio_driver(0).length > 0)
+    assert(sdl.get_current_audio_driver() == "dummy")
+    let _ = sdl.get_audio_playback_devices()
+    let _ = sdl.get_audio_recording_devices()
+    let _ = sdl.get_audio_device_name(sdl.AUDIO_DEVICE_DEFAULT_PLAYBACK)
+
+    // Standalone AudioStream resampling: 24kHz mono S16 -> 48kHz stereo F32
+    let src_spec = sdl.AudioSpec.create(.signed16, 1, 24000)
+    let dst_spec = sdl.AudioSpec.create(.float32, 2, 48000)
+    let conv = sdl.AudioStream.create(src_spec, dst_spec) ! { assert(false) return }
+    defer { conv.destroy() }
+
+    let fmt = conv.get_format()
+    assert(isset(fmt))
+    assert(conv.set_frequency_ratio(1.5))
+    assert(conv.frequency_ratio() == 1.5)
+    assert(conv.set_frequency_ratio(1.0))
+
+    let in_samples = [i16]{ 1000 x 128 }
+    assert(conv.lock())
+    assert(conv.put_data_i16(in_samples))
+    assert(conv.flush())
+    assert(conv.unlock())
+    assert(conv.available_bytes() > 0)
+
+    let out_buf = [u8]{ 0 x 4096 }
+    let got = conv.get_data_into(out_buf)
+    assert(got > 0)
+
+    // AudioDevice + multi-stream binding
+    let dev = sdl.AudioDevice.open_default_playback(dst_spec) ! { assert(false) return }
+    defer { dev.close() }
+    assert(dev.is_valid && dev.id() != 0)
+    assert(isset(dev.format()))
+    assert(dev.set_gain(0.75))
+    assert(dev.gain() > 0.74 && dev.gain() < 0.76)
+    assert(dev.pause())
+    assert(dev.is_paused())
+    assert(dev.resume())
+    assert(!dev.is_paused())
+
+    let s2 = sdl.AudioStream.create(dst_spec, dst_spec) ! { assert(false) return }
+    defer { s2.destroy() }
+    assert(dev.bind_stream(s2))
+    assert(s2.device_id() == dev.id())
+    assert(!s2.is_paused())
+    let f32_samples = [f32]{ 0.25 x 64 }
+    assert(s2.put_data_f32(f32_samples))
+    dev.unbind_stream(s2)
+    assert(s2.device_id() == 0)
+
+    // In-memory minimal RIFF WAV (16-bit mono PCM, 8000Hz, 4 samples = 8 bytes)
+    let wav_bytes = [u8]{
+        'R', 'I', 'F', 'F', 44, 0, 0, 0, 'W', 'A', 'V', 'E',
+        'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 1, 0, 0x40, 0x1f, 0, 0, 0x80, 0x3e, 0, 0, 2, 0, 16, 0,
+        'd', 'a', 't', 'a', 8, 0, 0, 0, 1, 0, 2, 0, 3, 0, 4, 0
+    }
+    let wav = sdl.load_wav_bytes(wav_bytes) ! { assert(false) return }
+    assert(wav.spec.freq == 8000 && wav.spec.channels == 1 && wav.data.length == 8)
+
+    // File-based load_wav roundtrip
+    let wav_path = "/tmp/valk_sdl_test_audio.wav"
+    fs.write(wav_path, wav_bytes) ! { assert(false) return }
+    defer { fs.delete_file(wav_path) ! {} }
+    let wav2 = sdl.load_wav(wav_path) ! { assert(false) return }
+    assert(wav2.spec.freq == 8000 && wav2.spec.channels == 1 && wav2.data.length == 8 && wav2.data[0] == 1)
+
+    // mix_audio in-place
+    let mix_dst = [u8]{ 0 x 8 }
+    assert(sdl.mix_audio(mix_dst, wav.data, sdl.AUDIO_S16, 1.0))
+    assert(mix_dst[0] == 1 && mix_dst[2] == 2)
+}
+
+synctest "sdl: Joystick, Haptic, Sensor, Camera, and extended Gamepad enumeration & safety" {
+    sdl.set_hint(sdl.HINT_VIDEO_DRIVER, "dummy")
+    sdl.init(sdl.INIT_JOYSTICK | sdl.INIT_GAMEPAD | sdl.INIT_HAPTIC | sdl.INIT_SENSOR | sdl.INIT_CAMERA) ! {
+        // Fallback if camera/haptic unavailable in container
+        sdl.init(sdl.INIT_JOYSTICK | sdl.INIT_GAMEPAD | sdl.INIT_SENSOR) ! { assert(false) return }
+    }
+    defer { sdl.quit() }
+
+    sdl.update_gamepads()
+    sdl.update_joysticks()
+    sdl.update_sensors()
+
+    assert(sdl.get_gamepad_name_for_id(0) == "")
+    let _ = sdl.get_gamepad_type_for_id(0)
+    let _ = sdl.get_joysticks()
+    assert(sdl.get_joystick_name_for_id(0) == "")
+    let bad_joy: ?sdl.Joystick = sdl.Joystick.open(0) ! null
+    assert(!isset(bad_joy))
+
+    let _ = sdl.get_haptics()
+    assert(sdl.get_haptic_name_for_id(0) == "")
+    let bad_hap: ?sdl.Haptic = sdl.Haptic.open(0) ! null
+    assert(!isset(bad_hap))
+
+    let _ = sdl.get_sensors()
+    assert(sdl.get_sensor_name_for_id(0) == "")
+    assert(sdl.get_sensor_type_for_id(0) == .invalid)
+    let bad_sen: ?sdl.Sensor = sdl.Sensor.open(0) ! null
+    assert(!isset(bad_sen))
+
+    assert(sdl.get_num_camera_drivers() >= 0)
+    let _ = sdl.get_camera_driver(0)
+    let _ = sdl.get_current_camera_driver()
+    let _ = sdl.get_cameras()
+    assert(sdl.get_camera_name(0) == "")
+    assert(sdl.get_camera_position(0) == .unknown)
+    assert(sdl.get_camera_supported_formats(0).length == 0)
+    let bad_cam: ?sdl.Camera = sdl.Camera.open(0) ! null
+    assert(!isset(bad_cam))
 }
