@@ -22,4 +22,7 @@ docs:
 	$(vc) doc . -o docs/api.md --markdown --no-private
 	$(vc) doc . -o docs/api-full.md --markdown --no-private --full
 
-.PHONY: test lint example docs
+site-serve:
+	python3 -m http.server 8000 --directory site
+
+.PHONY: test lint example docs site-serve

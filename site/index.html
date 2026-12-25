@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>valk-sdl — SDL3 Bindings for Valk</title>
+  <meta name="description" content="Safe, idiomatic SDL3 bindings for Valk covering windows, 2D rendering, SDL3 GPU, CPU surfaces, events, input, audio, and desktop integration." />
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button class="menu-toggle" aria-label="Toggle sidebar">☰</button>
+        <a href="index.html" class="brand">
+          <span class="brand-mark">S3</span>
+          <span>valk-sdl</span>
+          <span class="brand-ver">SDL 3.4</span>
+        </a>
+      </div>
+      <nav class="topbar-nav">
+        <a href="index.html" class="active">Overview</a>
+        <a href="tutorial.html">Guide</a>
+        <a href="gallery.html">Examples</a>
+        <a href="https://github.com/0xlorenz/valk-sdl" class="hide-xs" target="_blank" rel="noopener">GitHub ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar" aria-label="Documentation navigation">
+      <div class="nav-group">
+        <div class="nav-group-title">Start Here</div>
+        <a href="index.html" class="active">Overview &amp; Install</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Step-by-Step Guide</div>
+        <a href="tutorial.html#setup"><span class="step-n">0</span> Setup &amp; Requirements</a>
+        <a href="tutorial.html#step-1"><span class="step-n">1</span> Window &amp; Renderer</a>
+        <a href="tutorial.html#step-2"><span class="step-n">2</span> Events &amp; Input</a>
+        <a href="tutorial.html#step-3"><span class="step-n">3</span> 2D Drawing &amp; Textures</a>
+        <a href="tutorial.html#step-4"><span class="step-n">4</span> Audio &amp; Timers</a>
+        <a href="tutorial.html#step-5"><span class="step-n">5</span> SDL3 GPU &amp; Advanced</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Examples &amp; API Showcase</div>
+        <a href="gallery.html#window-renderer">Window &amp; Renderer</a>
+        <a href="gallery.html#events">Events &amp; User Events</a>
+        <a href="gallery.html#input">Keyboard, Mouse &amp; Gamepad</a>
+        <a href="gallery.html#surfaces-textures">Surfaces &amp; Textures</a>
+        <a href="gallery.html#audio">Audio Streams &amp; WAV</a>
+        <a href="gallery.html#desktop">Desktop, Tray &amp; Storage</a>
+        <a href="gallery.html#gpu">SDL3 GPU Pipeline</a>
+        <a href="gallery.html#ergonomic-vs-perf">Ergonomic vs. Zero-Copy</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Reference</div>
+        <a href="https://github.com/0xlorenz/valk-sdl/blob/main/docs/api.md" target="_blank" rel="noopener">API Reference ↗</a>
+        <a href="https://github.com/0xlorenz/valk-sdl" target="_blank" rel="noopener">GitHub Repo ↗</a>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="prose">
+        <div class="doc-head">
+          <div class="doc-kicker">GETTING STARTED</div>
+          <h1>valk-sdl</h1>
+          <p>
+            Safe, idiomatic SDL3 bindings for Valk — windows, HiDPI displays, 2D rendering,
+            SDL3 GPU (Vulkan/Metal/D3D12), CPU surfaces, events, gamepads, audio streams, and desktop integration with prebuilt libraries included.
+          </p>
+          <div class="btn-row">
+            <a href="tutorial.html" class="btn btn-primary">Start the Step-by-Step Guide &rarr;</a>
+            <a href="gallery.html" class="btn btn-secondary">Browse Examples</a>
+          </div>
+        </div>
+
+        <section class="doc-section">
+          <div class="section-heading">
+            <h2>1. Requirements &amp; Install</h2>
+          </div>
+          <p>
+            Requires Valk <code>0.12.0</code> or newer. Prebuilt SDL3 <code>3.4.20</code> binaries are bundled directly in <code>libs/&lt;target&gt;/</code> so you can build self-contained apps without installing system packages:
+          </p>
+          <ul class="simple-list">
+            <li><strong>Linux (<code>linux-x64</code>, <code>linux-arm64</code>)</strong> — static <code>libSDL3.a</code> (glibc 2.27+, runtime <code>dlopen</code> for X11/Wayland/OpenGL/Vulkan).</li>
+            <li><strong>Windows (<code>win-x64</code>)</strong> — static <code>SDL3.lib</code> + Win32 import stubs (single self-contained <code>.exe</code>, no <code>SDL3.dll</code>).</li>
+            <li><strong>macOS (<code>macos-x64</code>, <code>macos-arm64</code>)</strong> — universal <code>libSDL3.dylib</code>.</li>
+          </ul>
+
+          <div class="cmd-row">
+            <span class="cmd-text"><span class="prompt">$</span>vman install github.com/0xlorenz/valk-sdl --libs</span>
+            <button type="button" class="copy-btn" data-copy="vman install github.com/0xlorenz/valk-sdl --libs">Copy</button>
+          </div>
+
+          <figure class="term-figure">
+            <div class="term-frame">
+              <img src="images/sdl2d-preview.png" alt="2D scene rendered headlessly by valk-sdl showing batched rectangles, polylines, vertex-colored indexed geometry, and a rotated streaming texture" />
+            </div>
+            <figcaption class="term-caption">
+              <span>Rendered headlessly by <code>valk-sdl</code> via <code>Surface.create()</code>, <code>Renderer.create_software()</code>, and <code>save_bmp()</code>.</span>
+              <span>Click image to zoom</span>
+            </figcaption>
+          </figure>
+        </section>
+
+        <section class="doc-section">
+          <div class="section-heading">
+            <h2>2. Read in Order</h2>
+          </div>
+          <p>Everything in these docs is organized into two focused guides, plus the generated API reference:</p>
+
+          <div class="path-list">
+            <a href="tutorial.html" class="path-item">
+              <div>
+                <h3>Part 1 — Step-by-Step Guide</h3>
+                <p>Go from project setup to a live window, event loop, 2D drawing &amp; textures, audio &amp; high-precision timers, and the SDL3 GPU API.</p>
+              </div>
+              <span class="path-arrow">&rarr;</span>
+            </a>
+
+            <a href="gallery.html" class="path-item">
+              <div>
+                <h3>Part 2 — Examples &amp; API Showcase</h3>
+                <p>Focused, copyable Valk snippets for windows, events, input, surfaces, audio, desktop dialogs/tray, SDL3 GPU, and zero-copy performance patterns.</p>
+              </div>
+              <span class="path-arrow">&rarr;</span>
+            </a>
+
+            <a href="https://github.com/0xlorenz/valk-sdl/blob/main/docs/api.md" class="path-item" target="_blank" rel="noopener">
+              <div>
+                <h3>Part 3 — Full API Reference</h3>
+                <p>Auto-generated signatures and doc comments for every class, struct, enum, constant, and function in <code>valk-sdl</code>.</p>
+              </div>
+              <span class="path-arrow">↗</span>
+            </a>
+          </div>
+        </section>
+
+        <section class="doc-section">
+          <div class="section-heading">
+            <h2>3. Minimal First Window</h2>
+          </div>
+          <p>Initialize SDL3 video, create a resizable HiDPI window and renderer, poll events with zero allocations, and draw a frame:</p>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>main.valk</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">use sdl
+
+fn main() {
+    sdl.init(sdl.INIT_VIDEO) ! panic(E.message)
+    defer { sdl.quit() }
+
+    let win = sdl.Window.create("Hello SDL3", 800, 500, sdl.WINDOW_RESIZABLE | sdl.WINDOW_HIGH_PIXEL_DENSITY) ! panic(E.message)
+    defer { win.destroy() }
+
+    let ren = sdl.Renderer.create(win) ! panic(E.message)
+    defer { ren.destroy() }
+    let vsync_ok = ren.set_vsync(1)
+
+    let running = true
+    let ev = sdl.Event{}
+    while running {
+        while sdl.poll_event_into(&ev) {
+            if ev.type == sdl.EVENT_QUIT || ev.type == sdl.EVENT_WINDOW_CLOSE_REQUESTED {
+                running = false
+            }
+            let key = ev.as_key()
+            if isset(key) && key.down && key.key == sdl.SDLK_ESCAPE : running = false
+        }
+
+        ren.set_draw_color(18, 22, 32, 255)
+        ren.clear()
+        ren.set_draw_color(79, 143, 247, 255)
+        ren.fill_rect(.{ x: 120, y: 100, w: 560, h: 300 })
+        ren.present()
+        if !vsync_ok : sdl.delay(16)
+    }
+}</code></pre>
+          </div>
+
+          <div class="page-pager">
+            <a href="tutorial.html" class="pager-link next">
+              <span class="pager-dir">Next &rarr;</span>
+              <span class="pager-title">Step-by-Step Guide</span>
+            </a>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>
