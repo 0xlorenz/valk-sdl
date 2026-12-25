@@ -24,7 +24,7 @@ Or enable `"libs": true` on the `sdl` dependency in your project's `valk.json`. 
 
 ## Minimal Window & Event Loop
 
-```rust
+```v
 use sdl
 
 fn main() {
