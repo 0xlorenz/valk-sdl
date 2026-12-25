@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Subsystems — valk-sdl</title>
+  <meta name="description" content="SDL3 subsystem guide for valk-sdl: Window and 2D Renderer, event polling and input, CPU surfaces and streaming textures, audio streams and timers, and SDL3 GPU." />
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button class="menu-toggle" aria-label="Toggle sidebar">☰</button>
+        <a href="index.html" class="brand">
+          <span class="brand-mark">S3</span>
+          <span>valk-sdl</span>
+          <span class="brand-ver">SDL 3.4</span>
+        </a>
+      </div>
+      <nav class="topbar-nav">
+        <a href="index.html">Platform Setup</a>
+        <a href="subsystems.html" class="active">Subsystems</a>
+        <a href="bindings.html">Binding Conventions</a>
+        <a href="https://github.com/0xlorenz/valk-sdl/blob/main/docs/api.md" class="hide-xs" target="_blank" rel="noopener">API Reference ↗</a>
+        <a href="https://github.com/0xlorenz/valk-sdl" class="hide-xs" target="_blank" rel="noopener">GitHub ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar" aria-label="Documentation navigation">
+      <div class="nav-group">
+        <div class="nav-group-title">Platform Setup</div>
+        <a href="index.html#platform-setup">SDL3 Libraries &amp; Install</a>
+        <a href="index.html#minimal-loop">Window &amp; Event Loop</a>
+        <a href="index.html#docs-map">Subsystem Map</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Subsystems</div>
+        <a href="#window-renderer" class="active">Window &amp; 2D Renderer</a>
+        <a href="#events-input">Event Polling &amp; Input</a>
+        <a href="#surfaces-textures">Surfaces, Textures &amp; Pixels</a>
+        <a href="#audio-timers">Audio Streams &amp; Timers</a>
+        <a href="#gpu-advanced">SDL3 GPU &amp; Desktop</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Binding Conventions</div>
+        <a href="bindings.html#c-to-valk">C-to-Valk Mapping</a>
+        <a href="bindings.html#zero-copy">Ergonomic vs. Zero-Copy</a>
+        <a href="bindings.html#headless-ci">Headless CI Rendering</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Reference</div>
+        <a href="https://github.com/0xlorenz/valk-sdl/blob/main/docs/api.md" target="_blank" rel="noopener">API Reference ↗</a>
+        <a href="https://github.com/0xlorenz/valk-sdl" target="_blank" rel="noopener">GitHub Repo ↗</a>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="prose">
+        <div class="doc-head">
+          <div class="doc-kicker">SUBSYSTEMS REFERENCE</div>
+          <h1>Renderer, Events, Input, Audio &amp; GPU</h1>
+          <p>
+            Practical, copyable patterns for each SDL3 subsystem bound by <code>valk-sdl</code>.
+            Every snippet uses verified Valk signatures with <code>!SdlError</code> handling and deterministic <code>defer</code> cleanup.
+          </p>
+        </div>
+
+        <!-- 1. WINDOW & 2D RENDERER -->
+        <section id="window-renderer" class="doc-section">
+          <div class="section-heading">
+            <h2>Window &amp; 2D Renderer</h2>
+            <a class="source-link" href="https://github.com/0xlorenz/valk-sdl/blob/main/src/sdl.valk" target="_blank" rel="noopener">src/sdl.valk ↗</a>
+          </div>
+          <p>
+            Create a window and 2D hardware renderer together via <code>Window.create_with_renderer()</code>, configure HiDPI logical presentation, vsync, and blend modes, then draw batched rectangles, polylines, and bounds-checked indexed triangle meshes with <code>geometry()</code>.
+          </p>
+
+          <figure class="term-figure">
+            <div class="term-frame">
+              <img src="images/sdl2d-preview.png" alt="2D primitives rendered by valk-sdl: batched rects, polylines, vertex-colored geometry, and a rotated streaming texture" loading="lazy" />
+            </div>
+            <figcaption class="term-caption">
+              <span>Output of <code>fill_rects()</code>, <code>draw_lines()</code>, <code>geometry()</code>, and <code>render_texture_rotated()</code></span>
+              <span>Click to zoom</span>
+            </figcaption>
+          </figure>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>HiDPI window, vsync, blend modes, batched rects, lines &amp; indexed geometry</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">let flags = sdl.WINDOW_RESIZABLE | sdl.WINDOW_HIGH_PIXEL_DENSITY
+let win, ren = sdl.Window.create_with_renderer("2D Scene", 960, 600, flags) ! panic(E.message)
+defer { win.destroy() }
+defer { ren.destroy() }
+
+let vsync_ok = ren.set_vsync(1)
+ren.set_logical_presentation(960, 600, .letterbox)
+ren.set_draw_blend_mode(sdl.BLENDMODE_BLEND)
+
+// Clear background
+ren.set_draw_color(15, 17, 23, 255)
+ren.clear()
+
+// Batched filled rectangles in a single SDL3 call
+let bars = [sdl.FRect]{
+    .{ x: 52, y: 250, w: 28, h: 94 },
+    .{ x: 92, y: 204, w: 28, h: 140 },
+    .{ x: 132, y: 158, w: 28, h: 186 }
+}
+ren.set_draw_color(122, 162, 247, 220)
+ren.fill_rects(bars)
+
+// Connected polyline
+let wave = [sdl.FPoint]{
+    .{ x: 40, y: 120 }, .{ x: 120, y: 80 }, .{ x: 200, y: 140 }, .{ x: 280, y: 95 }
+}
+ren.set_draw_color(166, 227, 161, 255)
+ren.draw_lines(wave)
+
+// Vertex-colored indexed geometry (indices are bounds-checked before calling C)
+let verts = [sdl.Vertex]{
+    sdl.Vertex{ position: .{ x: 400, y: 122 }, color: sdl.FColor.rgb(0.48, 0.64, 0.97) },
+    sdl.Vertex{ position: .{ x: 486, y: 222 }, color: sdl.FColor.rgb(0.80, 0.65, 0.97) },
+    sdl.Vertex{ position: .{ x: 400, y: 322 }, color: sdl.FColor.rgb(0.58, 0.89, 0.84) }
+}
+let indices = [i32]{ 0, 1, 2 }
+ren.geometry(verts, indices)
+
+ren.set_draw_color(230, 234, 244, 255)
+ren.debug_text(24.0, 20.0, "valk-sdl 2D renderer")
+ren.present()</code></pre>
+          </div>
+
+          <div class="note">
+            <strong>Window controls &amp; monitors:</strong> Use <code>win.display_scale()</code>, <code>win.size_in_pixels()</code>, <code>win.set_minimum_size()</code>, <code>win.set_hit_test()</code> (for borderless draggable title bars), and <code>sdl.get_desktop_display_mode(sdl.get_primary_display())</code> for multi-monitor HiDPI apps.
+          </div>
+        </section>
+
+        <!-- 2. EVENT POLLING & INPUT -->
+        <section id="events-input" class="doc-section">
+          <div class="section-heading">
+            <h2>Event Polling &amp; Input</h2>
+            <a class="source-link" href="https://github.com/0xlorenz/valk-sdl/blob/main/src/types.valk" target="_blank" rel="noopener">src/types.valk ↗</a>
+          </div>
+          <p>
+            Drain events with <code>sdl.poll_event()</code> (ergonomic optional) or <code>sdl.poll_event_into(&amp;ev)</code> / <code>sdl.poll_events_into(buf)</code> (zero-allocation).
+            Every <code>Event</code> exposes type-checked union extractors &mdash; <code>as_window()</code>, <code>as_key()</code>, <code>as_motion()</code>, <code>as_button()</code>, <code>as_wheel()</code>, <code>as_gamepad_button()</code>, <code>as_gamepad_axis()</code>, <code>as_text()</code>, <code>as_drop()</code>, and <code>as_user()</code> &mdash; that return <code>null</code> unless the event tag matches.
+          </p>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Keyboard, mouse, window resize &amp; gamepad events + live polling</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">let ev = sdl.Event{}
+while sdl.poll_event_into(&ev) {
+    // Keep mouse coordinates aligned with set_logical_presentation()
+    ren.convert_event_to_render_coordinates(&ev)
+
+    if ev.type == sdl.EVENT_QUIT || ev.type == sdl.EVENT_WINDOW_CLOSE_REQUESTED {
+        running = false
+    }
+
+    // Window resize & pixel size changes
+    let wev = ev.as_window()
+    if isset(wev) && wev.type == sdl.EVENT_WINDOW_RESIZED {
+        println("Resized to " + wev.data1.to_string() + "x" + wev.data2.to_string())
+    }
+
+    // Keyboard events
+    let key = ev.as_key()
+    if isset(key) && key.down && !key.repeat {
+        if key.key == sdl.SDLK_ESCAPE : running = false
+        if key.key == sdl.SDLK_F11 : win.set_fullscreen(!win.is_fullscreen())
+    }
+
+    // Mouse motion & clicks
+    let motion = ev.as_motion()
+    if isset(motion) {
+        cursor_x = motion.x
+        cursor_y = motion.y
+    }
+    let btn = ev.as_button()
+    if isset(btn) && btn.down && btn.button == sdl.BUTTON_LEFT {
+        on_click(btn.x, btn.y)
+    }
+
+    // Gamepad button events (requires sdl.INIT_GAMEPAD)
+    let gbtn = ev.as_gamepad_button()
+    if isset(gbtn) && gbtn.down {
+        println("Gamepad " + gbtn.which.to_string() + " button " + gbtn.button.to_string())
+    }
+}
+
+// Continuous held-key polling via physical scancodes (zero-copy slice)
+let kb = sdl.get_keyboard_state()
+if kb[sdl.SCANCODE_W.to(uint)] : player_y -= speed
+if kb[sdl.SCANCODE_S.to(uint)] : player_y += speed
+
+// Direct Gamepad handle with normalized axes, rumble & LEDs
+let pads = sdl.get_gamepads()
+if pads.length > 0 {
+    let pad = sdl.Gamepad.open(pads[0]) ! panic(E.message)
+    defer { pad.close() }
+    let lx = pad.get_axis_normalized(.left_x)
+    if pad.get_button(.south) {
+        pad.rumble(0x5000, 0x9000, 100)
+    }
+}</code></pre>
+          </div>
+        </section>
+
+        <!-- 3. SURFACES, STREAMING TEXTURES & PIXEL FORMATS -->
+        <section id="surfaces-textures" class="doc-section">
+          <div class="section-heading">
+            <h2>Surfaces, Streaming Textures &amp; Pixel Formats</h2>
+            <a class="source-link" href="https://github.com/0xlorenz/valk-sdl/blob/main/src/surface.valk" target="_blank" rel="noopener">src/surface.valk ↗</a>
+          </div>
+          <p>
+            Work with explicit SDL3 pixel formats such as <code>PIXELFORMAT_RGBA32</code> (byte order <code>[R, G, B, A]</code> regardless of endianness), <code>PIXELFORMAT_BGRA32</code>, <code>PIXELFORMAT_RGB24</code>, or <code>PIXELFORMAT_NV12</code>.
+            For dynamic per-frame uploads (emulators, software rasterizers, video frames), lock a <code>.streaming</code> texture with <code>Texture.lock()</code> to write directly into driver-mapped memory via <code>lock.pixels()</code>.
+          </p>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Zero-copy Texture.lock(), CPU Surface conversion &amp; render targets</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">// 1. Streaming texture updated in-place via Texture.lock()
+let tex = ren.create_texture(sdl.PIXELFORMAT_RGBA32, .streaming, 64, 64) ! panic(E.message)
+defer { tex.destroy() }
+tex.set_scale_mode(.nearest)
+
+let lock = tex.lock() ! panic(E.message)
+let pixels = lock.pixels() // local mut &[u8], sized to lock.pitch * height
+let y: i32 = 0
+while y < 64 {
+    let x: i32 = 0
+    while x < 64 {
+        let off = (y * lock.pitch + x * 4).to(uint)
+        let bright = ((x / 8) + (y / 8)) % 2 == 0
+        pixels[off]     = bright ? 122 : 30
+        pixels[off + 1] = bright ? 162 : 36
+        pixels[off + 2] = bright ? 247 : 56
+        pixels[off + 3] = 255
+        x++
+    }
+    y++
+}
+lock.unlock()
+
+ren.render_texture_rotated(tex, null, .{ x: 604, y: 168, w: 108, h: 108 }, 22.5, null, .none)
+
+// 2. CPU Surface manipulation & BMP export
+let surf = sdl.Surface.create(320, 180, sdl.PIXELFORMAT_RGBA32) ! panic(E.message)
+defer { surf.destroy() }
+let s_lock = surf.lock() ! panic(E.message)
+let s_bytes = s_lock.pixels()
+s_bytes[0] = 255
+s_lock.unlock()
+surf.save_bmp("snapshot.bmp")
+
+// 3. Offscreen GPU render target + zero-alloc RGBA readback
+let target = ren.create_texture(sdl.PIXELFORMAT_RGBA32, .target, 128, 128) ! panic(E.message)
+defer { target.destroy() }
+ren.set_target(target)
+ren.set_draw_color(122, 162, 247, 255)
+ren.clear()
+ren.flush()
+
+let rgba = [u8]{ 0 x (128 * 128 * 4) }
+let rw, rh = ren.read_pixels_rgba_into(rgba) ! panic(E.message)
+ren.set_target(null)</code></pre>
+          </div>
+        </section>
+
+        <!-- 4. AUDIO STREAMS & TIMERS -->
+        <section id="audio-timers" class="doc-section">
+          <div class="section-heading">
+            <h2>Audio Streams &amp; High-Precision Timers</h2>
+            <a class="source-link" href="https://github.com/0xlorenz/valk-sdl/blob/main/src/audio.valk" target="_blank" rel="noopener">src/audio.valk ↗</a>
+          </div>
+          <p>
+            SDL3 replaces legacy audio callbacks with push/pull <code>AudioStream</code>s that automatically handle sample-rate conversion, channel mapping, gain, and pitch ratio.
+            Bind multiple streams to a single <code>AudioDevice</code> for hardware mixing, or open a standalone playback stream directly.
+            Pair audio queuing with nanosecond timers (<code>get_ticks_ns()</code>, <code>delay_precise()</code>) for drift-free pacing.
+          </p>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Multi-stream mixing, WAV playback, resampling &amp; nanosecond timers</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">sdl.init(sdl.INIT_VIDEO | sdl.INIT_AUDIO) ! panic(E.message)
+defer { sdl.quit() }
+
+// Open default 48kHz stereo float32 playback device
+let out_spec = sdl.AudioSpec.create(.float32, 2, 48000)
+let dev = sdl.AudioDevice.open_default_playback(out_spec) ! panic(E.message)
+defer { dev.close() }
+dev.set_gain(0.75)
+
+// Load a WAV and bind a stream (SDL3 auto-converts format & sample rate)
+let wav = sdl.load_wav("assets/chime.wav") ! panic(E.message)
+let sfx = sdl.AudioStream.create(wav.spec, out_spec) ! panic(E.message)
+defer { sfx.destroy() }
+dev.bind_stream(sfx)
+sfx.set_frequency_ratio(1.0)
+sfx.put_data(wav.data)
+dev.resume()
+
+// Procedural synth stream fed on a 60 Hz nanosecond loop
+let synth = sdl.AudioStream.open_default_playback(out_spec) ! panic(E.message)
+defer { synth.destroy() }
+synth.resume()
+
+let pcm = [f32]{ 0.0 x 512 }
+let frame_ns: u64 = 16666667
+let t0 = sdl.get_ticks_ns()
+
+if synth.queued_bytes() < 8192 {
+    synth.put_data_f32(pcm)
+}
+
+let elapsed = sdl.get_ticks_ns() - t0
+if elapsed < frame_ns {
+    sdl.delay_precise(frame_ns - elapsed)
+}</code></pre>
+          </div>
+        </section>
+
+        <!-- 5. SDL3 GPU API & ADVANCED SUBSYSTEMS -->
+        <section id="gpu-advanced" class="doc-section">
+          <div class="section-heading">
+            <h2>SDL3 GPU API &amp; Advanced Subsystems</h2>
+            <a class="source-link" href="https://github.com/0xlorenz/valk-sdl/blob/main/src/gpu.valk" target="_blank" rel="noopener">src/gpu.valk ↗</a>
+          </div>
+          <p>
+            For custom shaders, compute passes, and explicit command buffers over Vulkan, Metal, or Direct3D 12, use <code>GpuDevice</code>.
+            <code>valk-sdl</code> wraps vertex/storage buffers, mapped transfer buffers, graphics &amp; compute pipelines, render/copy passes, debug groups, and fences with slice bounds checking.
+          </p>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>GpuDevice, mapped transfer buffer upload, copy pass, fence &amp; swapchain clear</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">let formats = sdl.GPU_SHADERFORMAT_SPIRV | sdl.GPU_SHADERFORMAT_MSL | sdl.GPU_SHADERFORMAT_DXIL
+let dev = sdl.GpuDevice.create(formats, true) ! panic(E.message)
+defer { dev.destroy() }
+
+dev.claim_window(win) ! panic(E.message)
+defer { dev.release_window(win) }
+
+// Allocate GPU vertex buffer + zero-copy upload transfer buffer
+let vbuf = dev.create_buffer(sdl.GPU_BUFFERUSAGE_VERTEX, 64) ! panic(E.message)
+defer { vbuf.release() }
+let tb = dev.create_transfer_buffer(64, sdl.GPU_TRANSFERBUFFERUSAGE_UPLOAD) ! panic(E.message)
+defer { tb.release() }
+
+let verts: [f32 x 6] = { 0.0, 0.5, -0.5, -0.5, 0.5, -0.5 }
+tb.write_slice(verts) ! panic(E.message)
+
+let upload_cmd = dev.acquire_command_buffer() ! panic(E.message)
+upload_cmd.push_debug_group("upload-vertices")
+let cp = upload_cmd.begin_copy_pass() ! panic(E.message)
+cp.upload_buffer(tb, 0, vbuf, 0, 24)
+cp.end()
+upload_cmd.pop_debug_group()
+
+let fence = upload_cmd.submit_and_acquire_fence() ! panic(E.message)
+defer { fence.release() }
+dev.wait_fence(fence) ! panic(E.message)
+
+// Per-frame swapchain render pass
+let cmd = dev.acquire_command_buffer() ! panic(E.message)
+let swap = cmd.wait_and_acquire_swapchain_texture(win) ! {
+    cmd.cancel() ! {}
+    return
+}
+if swap.valid {
+    let targets = [sdl.GpuColorTargetInfo]{
+        sdl.GpuColorTargetInfo.from_swapchain(
+            swap, sdl.GPU_LOADOP_CLEAR, sdl.GPU_STOREOP_STORE, sdl.FColor.rgb(0.07, 0.09, 0.14)
+        )
+    }
+    let rp = cmd.begin_render_pass(targets) ! panic(E.message)
+    // Bind GpuGraphicsPipeline & vertex buffers, then call rp.draw(...)
+    rp.end()
+}
+cmd.submit() ! panic(E.message)</code></pre>
+          </div>
+
+          <p>
+            Beyond graphics and audio, <code>valk-sdl</code> also binds SDL3's desktop and hardware subsystems in <code>src/desktop.valk</code>, <code>src/devices.valk</code>, and <code>src/system.valk</code>:
+          </p>
+          <ul class="simple-list">
+            <li><strong>Desktop integration</strong> &mdash; MIME-typed clipboard (<code>set_clipboard_data</code> / <code>get_clipboard_data_into</code>), async OS file pickers (<code>show_open_file_dialog</code>, <code>show_save_file_dialog</code>), system <code>Tray</code> menus, and custom message boxes.</li>
+            <li><strong>Storage &amp; Properties</strong> &mdash; Cross-platform <code>Storage</code> containers (<code>Storage.open_file</code>, <code>open_user</code>) and typed SDL3 <code>Properties</code> maps for advanced object creation.</li>
+            <li><strong>Peripherals &amp; Capture</strong> &mdash; <code>Camera</code> frame capture, <code>Joystick</code>, <code>Haptic</code> force feedback, <code>Sensor</code> (accelerometer/gyro), touch fingers, and custom <code>Cursor</code>s.</li>
+          </ul>
+
+          <div class="page-pager">
+            <a href="index.html" class="pager-link">
+              <span class="pager-dir">&larr; Previous</span>
+              <span class="pager-title">Platform Setup</span>
+            </a>
+            <a href="bindings.html" class="pager-link next">
+              <span class="pager-dir">Next &rarr;</span>
+              <span class="pager-title">Binding Conventions</span>
+            </a>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>

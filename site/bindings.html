@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Binding Conventions &amp; Zero-Copy APIs — valk-sdl</title>
+  <meta name="description" content="How SDL3 C conventions map to Valk in valk-sdl: !SdlError error handling, defer resource handles, typed enums and flags, zero-copy hot-path APIs, and headless CI rendering." />
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button class="menu-toggle" aria-label="Toggle sidebar">☰</button>
+        <a href="index.html" class="brand">
+          <span class="brand-mark">S3</span>
+          <span>valk-sdl</span>
+          <span class="brand-ver">SDL 3.4</span>
+        </a>
+      </div>
+      <nav class="topbar-nav">
+        <a href="index.html">Platform Setup</a>
+        <a href="subsystems.html">Subsystems</a>
+        <a href="bindings.html" class="active">Binding Conventions</a>
+        <a href="https://github.com/0xlorenz/valk-sdl/blob/main/docs/api.md" class="hide-xs" target="_blank" rel="noopener">API Reference ↗</a>
+        <a href="https://github.com/0xlorenz/valk-sdl" class="hide-xs" target="_blank" rel="noopener">GitHub ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar" aria-label="Documentation navigation">
+      <div class="nav-group">
+        <div class="nav-group-title">Platform Setup</div>
+        <a href="index.html#platform-setup">SDL3 Libraries &amp; Install</a>
+        <a href="index.html#minimal-loop">Window &amp; Event Loop</a>
+        <a href="index.html#docs-map">Subsystem Map</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Subsystems</div>
+        <a href="subsystems.html#window-renderer">Window &amp; 2D Renderer</a>
+        <a href="subsystems.html#events-input">Event Polling &amp; Input</a>
+        <a href="subsystems.html#surfaces-textures">Surfaces, Textures &amp; Pixels</a>
+        <a href="subsystems.html#audio-timers">Audio Streams &amp; Timers</a>
+        <a href="subsystems.html#gpu-advanced">SDL3 GPU &amp; Desktop</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Binding Conventions</div>
+        <a href="#c-to-valk" class="active">C-to-Valk Mapping</a>
+        <a href="#zero-copy">Ergonomic vs. Zero-Copy</a>
+        <a href="#headless-ci">Headless CI Rendering</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Reference</div>
+        <a href="https://github.com/0xlorenz/valk-sdl/blob/main/docs/api.md" target="_blank" rel="noopener">API Reference ↗</a>
+        <a href="https://github.com/0xlorenz/valk-sdl" target="_blank" rel="noopener">GitHub Repo ↗</a>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="prose">
+        <div class="doc-head">
+          <div class="doc-kicker">BINDING ARCHITECTURE</div>
+          <h1>SDL3-to-Valk Conventions &amp; Zero-Copy APIs</h1>
+          <p>
+            If you already know SDL3 in C, this page explains how <code>valk-sdl</code> translates C return codes, opaque pointers, bitmasks, and raw buffers into safe, zero-overhead Valk idioms.
+          </p>
+        </div>
+
+        <!-- 1. C-TO-VALK MAPPING -->
+        <section id="c-to-valk" class="doc-section">
+          <div class="section-heading">
+            <h2>How SDL3 C Conventions Map to Valk</h2>
+            <a class="source-link" href="https://github.com/0xlorenz/valk-sdl/blob/main/src/extern.valk" target="_blank" rel="noopener">src/extern.valk ↗</a>
+          </div>
+          <p>
+            <code>valk-sdl</code> keeps the exact conceptual model and naming of SDL3 so official SDL3 documentation transfers directly, while eliminating null-pointer crashes, unchecked C lengths, and forgotten error checks:
+          </p>
+
+          <div class="doc-table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th>SDL3 C Pattern</th>
+                  <th>valk-sdl Convention</th>
+                  <th>Guarantee</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>bool</code> / <code>NULL</code> + <code>SDL_GetError()</code></td>
+                  <td>Throws <code>!SdlError</code> (with <code>E.message</code>)</td>
+                  <td>Callers handle or propagate failures via Valk's <code>!</code> operator; the thread-local error message is captured immediately.</td>
+                </tr>
+                <tr>
+                  <td>Opaque <code>SDL_Window*</code>, <code>SDL_Renderer*</code>, <code>SDL_Texture*</code></td>
+                  <td>Owning wrapper classes + <code>defer h.destroy()</code> (or <code>close()</code> / <code>release()</code>)</td>
+                  <td>Idempotent on double-destroy and guarded against use-after-destroy. Escape hatch via <code>raw_handle() ?ptr</code> for C/Vulkan/Metal interop.</td>
+                </tr>
+                <tr>
+                  <td><code>SDL_Rect</code>, <code>SDL_FRect</code>, <code>SDL_Vertex</code>, <code>SDL_Event</code></td>
+                  <td>By-value C-ABI structs (<code>sdl.FRect</code>, <code>sdl.Vertex</code>, <code>sdl.Event</code>)</td>
+                  <td>Exact C layout verified by <code>size_of(...)</code> tests in <code>tests/sdl_tests.valk</code>; passed straight across FFI without marshaling.</td>
+                </tr>
+                <tr>
+                  <td>Unchecked <code>SDL_Event</code> union casts</td>
+                  <td>Tagged optional accessors (<code>ev.as_key()</code>, <code>ev.as_window()</code>, <code>ev.as_motion()</code>)</td>
+                  <td>Verifies <code>ev.type</code> before casting the raw 128-byte payload, returning <code>null</code> on mismatch.</td>
+                </tr>
+                <tr>
+                  <td>Enum ints &amp; bitmask flags</td>
+                  <td>Typed enums (<code>.nearest</code>, <code>.streaming</code>, <code>.letterbox</code>) &amp; <code>UPPER_SNAKE</code> constants (<code>WINDOW_*</code>, <code>BLENDMODE_*</code>)</td>
+                  <td>Short dot-syntax for closed SDL enums; composable bitwise OR for flag masks.</td>
+                </tr>
+                <tr>
+                  <td>Pointer + count pairs (<code>const SDL_FRect*, int</code>)</td>
+                  <td>Bounds-checked slices (<code>local &amp;[FRect]</code>, <code>local mut &amp;[u8]</code>)</td>
+                  <td>Validates slice lengths, integer overflow, pixel pitch, and mesh vertex indices before calling into C.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Error propagation (!SdlError), defer lifecycle &amp; raw handle interop</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">fn open_canvas(title: String, w: i32, h: i32) !SdlError {
+    // Propagate SDL_GetError() up the call stack with `!`
+    sdl.init(sdl.INIT_VIDEO) !
+    defer { sdl.quit() }
+
+    let win, ren = sdl.Window.create_with_renderer(title, w, h, sdl.WINDOW_RESIZABLE) !
+    defer { win.destroy() }
+    defer { ren.destroy() }
+
+    // Double-destroy is safe (subsequent calls are no-ops),
+    // and raw_handle() exposes the underlying SDL_Window* when needed for native FFI
+    let native_ptr = win.raw_handle()
+    if isset(native_ptr) {
+        // Pass to Vulkan/OpenGL/native OS interop
+    }
+}</code></pre>
+          </div>
+        </section>
+
+        <!-- 2. ERGONOMIC VS HIGH-PERFORMANCE ZERO-COPY APIS -->
+        <section id="zero-copy" class="doc-section">
+          <div class="section-heading">
+            <h2>Ergonomic vs. High-Performance Zero-Copy APIs</h2>
+          </div>
+          <p>
+            Every frame-critical subsystem pairs a concise default API with a zero-allocation, batched, or buffer-reusing counterpart.
+            Use the ergonomic variant in setup code and tools; switch to the zero-copy variant inside 60&ndash;240 Hz render and audio loops without dropping to <code>@unsafe</code>.
+          </p>
+
+          <div class="doc-table-wrap">
+            <table class="doc-table">
+              <thead>
+                <tr>
+                  <th>Operation</th>
+                  <th>Ergonomic API</th>
+                  <th>Zero-Copy / Batched API</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Event polling</td>
+                  <td><code>poll_event() ?Event</code>, <code>wait_event() ?Event</code></td>
+                  <td><code>poll_event_into(&amp;ev)</code>, <code>poll_events_into(buf)</code></td>
+                </tr>
+                <tr>
+                  <td>Text / drop payloads</td>
+                  <td><code>txt.text</code>, <code>drop.data</code> (owned <code>String</code>)</td>
+                  <td><code>txt.text_bytes()</code>, <code>drop.data_bytes()</code> (borrowed slice)</td>
+                </tr>
+                <tr>
+                  <td>2D primitives</td>
+                  <td><code>fill_rect</code>, <code>draw_rect</code>, <code>draw_line</code>, <code>draw_point</code></td>
+                  <td><code>fill_rects</code>, <code>draw_rects</code>, <code>draw_lines</code>, <code>draw_points</code></td>
+                </tr>
+                <tr>
+                  <td>Streaming textures</td>
+                  <td><code>tex.update(pixels, pitch, rect)</code></td>
+                  <td><code>tex.lock(rect)</code> &rarr; <code>lock.pixels()</code> (<code>local mut &amp;[u8]</code>)</td>
+                </tr>
+                <tr>
+                  <td>CPU surfaces</td>
+                  <td><code>Surface.from_rgba(w, h, rgba)</code></td>
+                  <td><code>surf.lock()</code> &rarr; <code>lock.pixels()</code>, <code>surf.copy_pixels_into(out)</code></td>
+                </tr>
+                <tr>
+                  <td>Pixel readback</td>
+                  <td><code>ren.read_pixels(rect)</code> &rarr; <code>Surface</code></td>
+                  <td><code>ren.read_pixels_rgba_into(out, rect)</code></td>
+                </tr>
+                <tr>
+                  <td>Keyboard state</td>
+                  <td><code>is_scancode_pressed(scancode)</code></td>
+                  <td><code>get_keyboard_state()</code> (<code>local &amp;[bool]</code>)</td>
+                </tr>
+                <tr>
+                  <td>Clipboard data</td>
+                  <td><code>get_clipboard_data(mime)</code> &rarr; <code>?Array[u8]</code></td>
+                  <td><code>get_clipboard_data_into(mime, out)</code> &rarr; <code>?uint</code></td>
+                </tr>
+                <tr>
+                  <td>Audio streams</td>
+                  <td><code>load_wav(path)</code>, <code>stream.put_data(bytes)</code></td>
+                  <td><code>stream.put_data_f32(pcm)</code>, <code>stream.get_data_into(out)</code></td>
+                </tr>
+                <tr>
+                  <td>GPU transfer buffers</td>
+                  <td><code>tb.write_slice(verts)</code>, <code>tb.read_bytes_into(dst)</code></td>
+                  <td><code>tb.map_bytes(cycle)</code> &rarr; <code>map.bytes()</code> (<code>local mut &amp;[u8]</code>)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Zero-allocation hot loop: reusable Event batch, Texture.lock() &amp; fill_rects()</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">// Allocate reusable buffers once before the loop
+let ev_batch = [sdl.Event]{ sdl.Event{} x 64 }
+let rects = [sdl.FRect]{
+    .{ x: 20, y: 20, w: 60, h: 60 },
+    .{ x: 96, y: 20, w: 60, h: 60 },
+    .{ x: 172, y: 20, w: 60, h: 60 }
+}
+
+while running {
+    // 1. Drain up to 64 events in one batch without heap allocation
+    let count = sdl.poll_events_into(ev_batch)
+    let i: uint = 0
+    while i < count {
+        let ev = ev_batch[i]
+        if ev.type == sdl.EVENT_QUIT : running = false
+        let txt = ev.as_text()
+        if isset(txt) {
+            let utf8 = txt.text_bytes() // zero-copy slice valid until next pump
+        }
+        i++
+    }
+
+    // 2. Write pixels straight into driver memory (no staging buffer copy)
+    let lock = stream_tex.lock() ! panic(E.message)
+    let dst = lock.pixels()
+    dst[0] = 255
+    lock.unlock()
+
+    // 3. Submit all rectangles in a single C call
+    ren.set_draw_color(122, 162, 247, 255)
+    ren.fill_rects(rects)
+    ren.present()
+}</code></pre>
+          </div>
+        </section>
+
+        <!-- 3. HEADLESS RENDERING FOR CI TESTS -->
+        <section id="headless-ci" class="doc-section">
+          <div class="section-heading">
+            <h2>Headless Rendering for CI Tests</h2>
+            <a class="source-link" href="https://github.com/0xlorenz/valk-sdl/blob/main/tests/sdl_tests.valk" target="_blank" rel="noopener">tests/sdl_tests.valk ↗</a>
+          </div>
+          <p>
+            SDL3's <code>dummy</code> video and audio drivers combined with <code>Renderer.create_software()</code> let you run full window, event, audio, and 2D rendering tests on headless Linux/macOS/Windows CI runners with no X11, Wayland, or GPU present.
+          </p>
+          <p>
+            You can activate headless drivers either from the shell environment or in-process via hints before calling <code>sdl.init()</code>:
+          </p>
+
+          <div class="cmd-row">
+            <span class="cmd-text"><span class="prompt">$</span>SDL_VIDEODRIVER=dummy SDL_AUDIO_DRIVER=dummy make test</span>
+            <button type="button" class="copy-btn" data-copy="SDL_VIDEODRIVER=dummy SDL_AUDIO_DRIVER=dummy make test">Copy</button>
+          </div>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Headless software renderer + pixel verification in a Valk unit test</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code class="lang-valk">use sdl
+
+test "headless 2D rendering produces expected pixel output" {
+    // Select headless drivers before sdl.init() (works even without env vars)
+    sdl.set_hint(sdl.HINT_VIDEO_DRIVER, "dummy")
+    sdl.set_hint(sdl.HINT_AUDIO_DRIVER, "dummy")
+
+    sdl.init(sdl.INIT_VIDEO) ! {
+        assert(false)
+        return
+    }
+    defer { sdl.quit() }
+
+    // Render into a CPU Surface with the exact same Renderer 2D API
+    let surf = sdl.Surface.create(128, 64, sdl.PIXELFORMAT_RGBA32) ! panic(E.message)
+    defer { surf.destroy() }
+
+    let ren = sdl.Renderer.create_software(surf) ! panic(E.message)
+    defer { ren.destroy() }
+
+    ren.set_draw_color(18, 22, 32, 255)
+    ren.clear()
+    ren.set_draw_color(122, 162, 247, 255)
+    ren.fill_rect(.{ x: 16, y: 16, w: 32, h: 32 })
+    ren.present()
+
+    // Read pixels back into a stack/owned RGBA buffer and assert exact values
+    let rgba = [u8]{ 0 x (128 * 64 * 4) }
+    let rw, rh = ren.read_pixels_rgba_into(rgba) ! panic(E.message)
+    assert(rw == 128 && rh == 64)
+
+    let off = ((20 * 128 + 20) * 4).to(uint)
+    assert(rgba[off] == 122 && rgba[off + 1] == 162 && rgba[off + 2] == 247)
+
+    // Optionally dump a visual artifact on CI with surf.save_bmp("preview.bmp")
+}</code></pre>
+          </div>
+
+          <div class="note">
+            <strong>Visual artifacts in CI:</strong> The preview image on the <a href="index.html">Platform Setup</a> page was generated headlessly using this exact pattern (<code>Surface.create</code> &rarr; <code>Renderer.create_software</code> &rarr; <code>save_bmp</code>).
+          </div>
+
+          <div class="page-pager">
+            <a href="subsystems.html" class="pager-link">
+              <span class="pager-dir">&larr; Previous</span>
+              <span class="pager-title">Subsystems Reference</span>
+            </a>
+            <a href="https://github.com/0xlorenz/valk-sdl/blob/main/docs/api.md" class="pager-link next" target="_blank" rel="noopener">
+              <span class="pager-dir">Reference ↗</span>
+              <span class="pager-title">Full API Reference</span>
+            </a>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>
